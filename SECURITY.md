@@ -32,12 +32,14 @@ device decides:
 - Announcements prove nothing, because their encryption uses a key that is publicly known. Someone on the network can forge
   one and so keep a device offline, or make the plugin use an older version of the protocol. The plugin connects only to
   devices whose key it has, at the address the announcement came from, never at a loopback address or one named inside
-  the announcement. A configured address is always used in place of the announced one.
+  the announcement. A configured address is always used in place of the announced one, but the announced version of the
+  protocol still counts until a connection has worked, and after a failed one.
 - Reeve stores the local keys encrypted, as a secret field. The plugin never writes a key to the log or into a message.
 
 ## What an operator must do
 
 - Keep the devices and Reeve on a network that only trusted people and devices can use.
-- Enter the address of each device in the configuration, and give the devices fixed addresses in your router.
+- Enter the address of each device in the configuration, and give the devices fixed addresses in your router. This
+  protects the address, not the version of the protocol.
 - Treat a local key like a password. When someone else may know it, pair the device again and enter its new key.
 - Install the newest release.

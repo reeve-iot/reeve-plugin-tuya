@@ -46,7 +46,8 @@ seconds for the values. In the versions 3.1 to 3.4 a refusal counts only with th
 | 3.5 | `6699` | AES-128-GCM | negotiated for each connection |
 
 The version comes from the announcement. Without one, the plugin tries 3.3, 3.4, 3.5 and 3.1 and keeps the one that
-works.
+works. A version that has worked comes first: another one that is announced later is tried only after a failed attempt, and
+then both in turn.
 
 Announcements arrive as plain JSON on UDP port 6666 (3.1) and encrypted with a key that is the same for all devices on
 6667. Devices with 3.5 also answer a question sent to port 7000. The address of a device is the one its announcement was
@@ -69,6 +70,7 @@ tuya-local and from recordings of Home Assistant:
 
 The brightness runs from 10 to 1000 in data points 22 and 2, and from 25 to 255 in data point 3, or from 10 to 1000 there
 when the colour format or a value above 255 shows it. The types `light 255` and `light 1000` replace this choice.
+The colour temperature runs from 0 to the upper end of the same range.
 
 The type is asked for because in the definitions of tuya-local a rule that takes any device with an on/off data
 point 1 for a switch also matches humidifiers, vacuum cleaners and a garage door opener.

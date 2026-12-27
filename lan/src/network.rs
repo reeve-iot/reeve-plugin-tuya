@@ -564,6 +564,7 @@ impl Live {
 
     fn version(&self) -> Result<Version, Error> {
         match (&self.announced, self.proven) {
+            (_, Some(proven)) if self.failures.is_multiple_of(2) => Ok(proven),
             (Some(announced), _) => Version::parse(announced).ok_or_else(|| Error::UnsupportedVersion(announced.clone())),
             (None, Some(proven)) => Ok(proven),
             (None, None) => Ok(VERSIONS_TO_TRY[self.tried % VERSIONS_TO_TRY.len()]),
@@ -620,6 +621,18 @@ mod tests {
         live.hang_up_for(Error::Unanswered);
 
         assert_eq!(live.send(&request::heartbeat("lamp")), Err(Error::Unanswered));
+    }
+
+    #[test]
+    fn a_version_that_worked_comes_before_another_one_that_is_announced() {
+        let announced = |version: &str, failures| {
+            Live { announced: Some(version.into()), proven: Some(Version::V33), failures, ..Live::default() }.version()
+        };
+
+        assert_eq!(announced("3.2", 0), Ok(Version::V33));
+        assert_eq!(announced("3.2", 1), Err(Error::UnsupportedVersion("3.2".into())));
+        assert_eq!(announced("3.4", 1), Ok(Version::V34));
+        assert_eq!(announced("3.2", 2), Ok(Version::V33));
     }
 
     #[test]

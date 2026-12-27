@@ -7,15 +7,16 @@
 Cause: another program is connected to the device, or the local key is wrong, because the device was paired again or the
 key was copied wrongly.
 
-Fix: close the app and stop other software that controls the device locally. If that does not help, [read the
-key](operations/README.md#local-keys) again.
+Fix: stop other software that controls the device locally, and close the app while you check, because on the same network it
+may hold the local connection. If that does not help, [read the key](operations/README.md#local-keys) again.
 
 ### The device did not take the command, version 3.1
 
-Cause: the local key is wrong. A device with version 3.1 of the protocol tells its state without a key, so only a command
-shows it.
+Cause: mostly a wrong local key. A device with version 3.1 of the protocol tells its state without a key, so only a command
+shows it. The message also appears when the device closes the connection or does not answer.
 
-Fix: [read the key](operations/README.md#local-keys) again.
+Fix: check the key first, and [read it](operations/README.md#local-keys) again. If it is right, let only one program control
+the device locally.
 
 ### The device acknowledged the command but does not report the new values
 
@@ -70,6 +71,7 @@ Cause: some lights use the brightness range up to 255 and others the range up to
 
 Fix: enter `light 255` or `light 1000` as the last part of the device's line in **Devices**. When a light at full
 brightness shows about 25 %, enter `light 255`. When it stays dim at 100 %, enter `light 1000`.
+The range applies to the colour temperature as well.
 
 ### A key that I entered earlier is gone
 
@@ -81,7 +83,8 @@ Fix: enter the keys of all devices, not only the new one.
 
 ### Does a device stay in its app?
 
-Yes. The app reaches it through the cloud. On the same network the app may also use the local connection.
+Yes. The app reaches it through the cloud. On the same network the app may also use the local connection; close it when the
+device does not answer Reeve.
 
 ### Does the plugin need the internet?
 

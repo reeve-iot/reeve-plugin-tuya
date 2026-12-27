@@ -30,7 +30,7 @@ The versions 3.1, 3.3, 3.4 and 3.5 of the protocol are supported.
 - The devices and Reeve on the same network. When broadcasts do not reach Reeve, as behind a VLAN or in Kubernetes, the
   plugin needs the address of each device.
 - Reeve as the only program that controls the device locally. Turn off other local integrations of the device, such as
-  LocalTuya; its app can stay.
+  LocalTuya. The device stays in its app; close the app when the device does not answer Reeve.
 - The device id and the local key of each device.
 
 ## Installation
