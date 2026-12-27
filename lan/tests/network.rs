@@ -35,6 +35,10 @@ fn found(options: &Options, simulator: &Simulator) -> Settings {
     Settings { devices: vec![device], poll_interval: Duration::from_millis(100), broadcasts: true, port: simulator.port() }
 }
 
+fn settings(device: KnownDevice) -> Settings {
+    Settings { devices: vec![device], poll_interval: Duration::from_millis(100), broadcasts: false, port: 6668 }
+}
+
 struct Listener {
     network: Network,
     events: Mutex<Receiver<Event>>,
@@ -42,12 +46,7 @@ struct Listener {
 
 impl Listener {
     fn start(device: KnownDevice) -> Listener {
-        Listener::with(Settings {
-            devices: vec![device],
-            poll_interval: Duration::from_millis(100),
-            broadcasts: false,
-            port: 6668,
-        })
+        Listener::with(settings(device))
     }
 
     fn with(settings: Settings) -> Listener {
@@ -281,6 +280,22 @@ fn a_brightness_that_the_device_limits_is_reported_as_the_device_has_it() {
         assert_eq!(listener.change(&options, half), Err(Error::NotApplied), "{version}");
         listener.light(|light| light.brightness == Some(9));
         listener.expect_no_other_reading();
+    });
+}
+
+#[test]
+fn an_acknowledgement_without_the_sequence_of_the_command_still_leads_to_the_state() {
+    for_each_version(&["3.3", "3.4"], |version| {
+        let options = Options { habit: Habit::AnswersWithSequenceZero, ..device(Model::Switch, version) };
+        let simulator = Simulator::start(options.clone()).unwrap();
+        let rarely =
+            Settings { poll_interval: Duration::from_secs(3600), ..settings(known(&options, &simulator, Some(Kind::Switch))) };
+        let listener = Listener::with(rarely);
+        listener.channels(&[(0, false)]);
+
+        assert_eq!(listener.change(&options, turn(0, true)), Ok(()), "{version}");
+        listener.channels(&[(0, true)]);
+        assert_eq!(listener.change(&options, turn(0, true)), Ok(()), "{version}");
     });
 }
 

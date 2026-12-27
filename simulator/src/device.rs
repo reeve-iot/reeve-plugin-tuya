@@ -59,6 +59,7 @@ pub enum Habit {
     AcknowledgesOnly,
     LimitsBrightness,
     AcknowledgesLate,
+    AnswersWithSequenceZero,
     HidesItsState,
 }
 
@@ -161,6 +162,10 @@ impl Device {
         match habit {
             Habit::RefusesCommands => return vec![wire.answer(call, 1, b"")],
             Habit::IgnoresCommands => return Vec::new(),
+            Habit::AnswersWithSequenceZero => {
+                self.points.extend(call.points());
+                return vec![wire.answer(&Call { number: 0, kind: call.kind, payload: Vec::new() }, 0, b"")];
+            }
             Habit::AcknowledgesOnly => return vec![wire.answer(call, 0, b"")],
             Habit::AcknowledgesLate if !self.late.is_empty() => {
                 let mut replies = std::mem::take(&mut self.late);

@@ -36,6 +36,8 @@ by the time its turn comes is not sent. A command succeeds only when the device 
 values; the state in Reeve never comes from a command. After an acknowledgement the plugin asks for the state and waits 5
 seconds for the values. In version 3.5 an acknowledgement does not say which command it belongs to, so a refusal that comes
 late or twice can fail the next command although the device carries it out. The state is right in that case too.
+In the older versions a refusal counts only with the sequence number of the command. From a device that does not repeat the
+number, a refusal reads as a missing answer after 5 seconds, and the connection is opened again.
 
 ## Protocol
 
