@@ -179,6 +179,7 @@ struct Live {
     problem: Option<Error>,
     is_steady: bool,
     socket: Option<TcpStream>,
+    closed_for: Option<Error>,
     writer: Option<Writer>,
     pending: Option<Pending>,
 }
@@ -317,6 +318,8 @@ impl Inner {
         loop {
             let mut knows_the_state = false;
             let Err(reason) = self.converse(device, &mut knows_the_state);
+            let closed_for = lock(&device.live).closed_for.take();
+            let reason = if reason == Error::Closed { closed_for.unwrap_or(reason) } else { reason };
             let reason = if reason == Error::Closed && !knows_the_state { Error::NotAccepted } else { reason };
             if knows_the_state {
                 self.emit(Event::Lost { id: device.known.id.clone(), reason: reason.clone() });
@@ -502,7 +505,7 @@ impl Inner {
                     match progress.try_recv() {
                         Ok(Progress::Reported) => return Ok(()),
                         _ if was_acknowledged => return Err(Error::NotApplied),
-                        _ => live.hang_up(),
+                        _ => live.hang_up_for(Error::Unanswered),
                     }
                     break Error::Unconfirmed;
                 }
@@ -537,6 +540,11 @@ impl Live {
         Ok(())
     }
 
+    fn hang_up_for(&mut self, reason: Error) {
+        self.closed_for = Some(reason);
+        self.hang_up();
+    }
+
     fn hang_up(&mut self) {
         self.pending = None;
         if let Some(socket) = &self.socket {
@@ -553,7 +561,11 @@ impl Live {
     }
 
     fn send(&mut self, request: &Request) -> Result<u32, Error> {
-        self.writer.as_mut().ok_or(Error::NotConnected)?.send(request)
+        let sent = self.writer.as_mut().ok_or(Error::NotConnected)?.send(request);
+        if let Err(reason @ Error::Silent) = &sent {
+            self.closed_for = Some(reason.clone());
+        }
+        sent
     }
 
     fn ask_for_the_state(&mut self, id: &str) -> Result<(), Error> {

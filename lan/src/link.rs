@@ -102,9 +102,10 @@ impl Writer {
 
     pub fn send(&mut self, request: &Request) -> Result<u32, Error> {
         let (sequence, frame) = self.codec.write(request.command, &request.text);
-        if self.stream.write_all(&frame).is_err() {
+        if let Err(error) = self.stream.write_all(&frame) {
             let _ = self.stream.shutdown(Shutdown::Both);
-            return Err(Error::Closed);
+            let took_too_long = matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut);
+            return Err(if took_too_long { Error::Silent } else { Error::Closed });
         }
         Ok(sequence)
     }

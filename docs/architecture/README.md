@@ -83,16 +83,16 @@ For a few plugs the Tuya cloud declares whole volts and watts for values that ar
 | No connection three times in a row, 10 seconds apart | device offline, Degraded; online again with the next answer |
 | No announcement for 30 seconds and no address | the same |
 | A key that does not fit | offline at once when the device proves it, otherwise after three attempts, or after each version was tried once |
-| The connection breaks | a line in the log; opened again after a second, or after 10 when it lasted less than 10 seconds; a command that waits for its answer fails. Health stays Healthy until the third failure |
+| The connection breaks | a line in the log that says whether the device or the plugin closed it, and why; opened again after a second, or after 10 when it lasted less than 10 seconds; a command that waits for its answer fails. Health stays Healthy until the third failure |
 | The connection breaks within 10 seconds, three times in a row | offline until the next answer |
-| No message for three rounds of 10 seconds | the connection is closed and opened again |
+| No message for three rounds of 10 seconds | the plugin closes the connection and opens it again |
 | Data points that fit no layout, or not the type | Degraded with the data points; the device does not appear |
-| A damaged frame | the connection is closed and opened again; a frame that the key does not open is skipped once the key has proved right |
+| A damaged frame | the plugin closes the connection and opens it again; a frame that the key does not open is skipped once the key has proved right |
 | The instance stops during a connection attempt | the attempt is left to end by itself after at most a second of waiting; it reports nothing any more |
 | A UDP port cannot be opened | tried again after 1 second, up to once a minute; Degraded when a device relies on it |
 | More than 64 devices without a key | the others are not listed |
 | A command is acknowledged but not carried out | it fails after 5 seconds; the state stays what the device reports |
-| A command is not answered within 5 seconds | it fails, and the connection is opened again, so that a late answer cannot confirm the next command |
+| A command is not answered within 5 seconds | it fails, and the plugin closes the connection and opens it again, so that a late answer cannot confirm the next command |
 | A command fails | the caller gets the reason; the command is not repeated |
 | Reeve does not take a report | a line in the log, Degraded until Reeve takes the next state or a resync |
 

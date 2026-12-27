@@ -6,6 +6,7 @@ pub enum Error {
     NotAccepted,
     NoState,
     Silent,
+    Unanswered,
     Closed,
     Unreadable,
     UnsupportedVersion(String),
@@ -40,9 +41,15 @@ impl fmt::Display for Error {
                 "the device takes the connection but does not answer; the local key is wrong, or another program holds the only local connection the device allows"
             ),
             Error::NoState => write!(f, "the device is connected but does not tell its state"),
-            Error::Silent => write!(f, "the device stopped answering"),
+            Error::Silent => write!(f, "the plugin closed the connection, because the device stopped answering"),
+            Error::Unanswered => {
+                write!(f, "the plugin closed the connection, because the device did not answer a command in time")
+            }
             Error::Closed => write!(f, "the device closed the connection; another program may hold the only one it allows"),
-            Error::Unreadable => write!(f, "the device sent a message that is not of the Tuya protocol"),
+            Error::Unreadable => write!(
+                f,
+                "the plugin closed the connection, because the device sent a message that is damaged or not of the Tuya protocol"
+            ),
             Error::UnsupportedVersion(version) => {
                 write!(f, "version '{}' of the Tuya protocol is not supported", version.escape_debug())
             }

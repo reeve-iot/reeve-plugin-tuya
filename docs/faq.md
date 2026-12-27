@@ -23,6 +23,13 @@ Cause: the device limits the value, or ignored the command.
 
 Fix: none needed when Reeve shows a value near the wanted one. Otherwise check the device in its app.
 
+### The plugin closed the connection
+
+Cause: the device stopped answering, did not answer a command in time, or sent something damaged; the message says which.
+The plugin closes such a connection and opens a new one.
+
+Fix: none needed when it happens rarely. Otherwise check the Wi-Fi reception of the device, and whether it reacts in its app.
+
 ### The device closed the connection
 
 Cause: the device dropped the connection several times soon after it was opened, mostly because another program connects
