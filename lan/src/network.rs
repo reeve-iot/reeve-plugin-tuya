@@ -199,8 +199,8 @@ enum Progress {
 }
 
 impl Pending {
-    fn is_answered_by(&self, message: &Message, version: Version) -> bool {
-        message.command == self.command && (version == Version::V35 || message.sequence == self.sequence)
+    fn is_refused_by(&self, message: &Message, version: Version) -> bool {
+        message.code != 0 && (version == Version::V35 || message.sequence == self.sequence)
     }
 
     fn see(&mut self, points: &Fields) -> bool {
@@ -524,13 +524,13 @@ impl Live {
         if ![CONTROL, NEW_CONTROL].contains(&message.command) {
             return Ok(());
         }
-        let Some(pending) = self.pending.as_mut().filter(|pending| pending.is_answered_by(message, version)) else {
+        let Some(pending) = self.pending.as_mut().filter(|pending| pending.command == message.command) else {
             return Ok(());
         };
-        if message.code != 0 {
+        if pending.is_refused_by(message, version) {
             let _ = pending.progress.send(Progress::Refused(message.code));
             self.pending = None;
-        } else if !std::mem::replace(&mut pending.is_acknowledged, true) {
+        } else if message.code == 0 && !std::mem::replace(&mut pending.is_acknowledged, true) {
             let _ = pending.progress.send(Progress::Acknowledged);
             return self.ask_for_the_state(id);
         }
