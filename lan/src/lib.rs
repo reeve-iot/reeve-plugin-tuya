@@ -6,6 +6,7 @@ mod error;
 mod frame;
 mod key;
 mod link;
+mod lookup;
 mod network;
 mod request;
 mod state;

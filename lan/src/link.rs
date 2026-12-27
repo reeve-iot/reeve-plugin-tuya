@@ -1,7 +1,5 @@
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
-use std::sync::mpsc;
-use std::thread;
+use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
 use crate::Error;
@@ -10,7 +8,6 @@ use crate::frame::{self, ANSWER_SESSION, Codec, FINISH_SESSION, Message, START_S
 use crate::key::{self, Key};
 use crate::request::Request;
 
-const PATIENCE_TO_RESOLVE: Duration = Duration::from_secs(3);
 const PATIENCE_TO_CONNECT: Duration = Duration::from_secs(3);
 const PATIENCE_TO_SEND: Duration = Duration::from_secs(3);
 const SHORTEST_WAIT: Duration = Duration::from_millis(1);
@@ -28,11 +25,9 @@ pub(crate) struct Writer {
 }
 
 impl Link {
-    pub fn open(address: &str) -> Result<TcpStream, Error> {
+    pub fn open(address: SocketAddr) -> Result<TcpStream, Error> {
         let unreachable = |error: std::io::Error| Error::Unreachable(error.kind().to_string());
-        let name = address.to_owned();
-        let target = within(PATIENCE_TO_RESOLVE, move || resolve(&name))?;
-        let stream = TcpStream::connect_timeout(&target, PATIENCE_TO_CONNECT).map_err(unreachable)?;
+        let stream = TcpStream::connect_timeout(&address, PATIENCE_TO_CONNECT).map_err(unreachable)?;
         stream.set_nodelay(true).map_err(unreachable)?;
         stream.set_write_timeout(Some(PATIENCE_TO_SEND)).map_err(unreachable)?;
         Ok(stream)
@@ -111,21 +106,6 @@ impl Writer {
     }
 }
 
-fn resolve(address: &str) -> Result<SocketAddr, Error> {
-    address
-        .to_socket_addrs()
-        .map_err(|_| Error::Unreachable("its name has no address".into()))?
-        .find(SocketAddr::is_ipv4)
-        .ok_or_else(|| Error::Unreachable("its name has no IPv4 address".into()))
-}
-
-fn within(patience: Duration, lookup: impl FnOnce() -> Result<SocketAddr, Error> + Send + 'static) -> Result<SocketAddr, Error> {
-    let (answer, answered) = mpsc::channel();
-    let started = thread::Builder::new().spawn(move || answer.send(lookup()));
-    started.map_err(|error| Error::Unreachable(error.kind().to_string()))?;
-    answered.recv_timeout(patience).unwrap_or_else(|_| Err(Error::Unreachable("the name server did not answer in time".into())))
-}
-
 fn session_key(version: Version, ours: &[u8; key::LENGTH], theirs: &[u8; key::LENGTH], key: &Key) -> Key {
     let mixed: [u8; key::LENGTH] = std::array::from_fn(|index| ours[index] ^ theirs[index]);
     if version == Version::V34 {
@@ -143,7 +123,7 @@ mod tests {
     #[test]
     fn a_device_that_takes_no_more_data_has_stopped_answering() {
         let device = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let stream = Link::open(&device.local_addr().unwrap().to_string()).unwrap();
+        let stream = Link::open(device.local_addr().unwrap()).unwrap();
         assert!(stream.write_timeout().unwrap().is_some());
         stream.set_write_timeout(Some(Duration::from_millis(50))).unwrap();
         let link = Link::start(stream, Version::V33, Key([0; key::LENGTH]), Instant::now()).unwrap();
@@ -153,19 +133,6 @@ mod tests {
         let failure = std::iter::repeat_with(|| writer.send(&much)).find_map(Result::err);
 
         assert_eq!(failure, Some(Error::Silent));
-    }
-
-    #[test]
-    fn a_name_server_that_does_not_answer_makes_the_device_unreachable() {
-        let (_never_answers, waits) = mpsc::channel::<()>();
-        let lookup = move || {
-            let _ = waits.recv();
-            resolve("127.0.0.1:6668")
-        };
-
-        let failure = within(Duration::from_millis(50), lookup);
-
-        assert_eq!(failure, Err(Error::Unreachable("the name server did not answer in time".into())));
     }
 
     #[test]
