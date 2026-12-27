@@ -357,6 +357,35 @@ fn a_lost_connection_says_who_closed_it() {
 }
 
 #[test]
+fn a_waiting_command_fails_with_the_reason_the_connection_ended_for() {
+    type Close = fn(&Listener, &Simulator);
+    let closers: [(&str, Close); 3] = [
+        ("the plugin closed the connection, because the device sent a message that is damaged", |_, simulator| {
+            simulator.send_garbage()
+        }),
+        ("the plugin closed its connections", |listener, _| listener.network.stop()),
+        ("the device closed the connection", |_, simulator| simulator.hang_up()),
+    ];
+    for (expected, close) in closers {
+        let options = device(Model::Switch, "3.3");
+        let simulator = Simulator::start(options.clone()).unwrap();
+        let listener = Listener::start(known(&options, &simulator, Some(Kind::Switch)));
+        listener.channels(&[(0, false)]);
+
+        simulator.hold_answers();
+        let reason = std::thread::scope(|threads| {
+            let command = threads.spawn(|| listener.change(&options, turn(0, true)));
+            simulator.wait_for(PATIENCE, |_| true).unwrap();
+            close(&listener, &simulator);
+            let reason = command.join().unwrap().unwrap_err().to_string();
+            simulator.release_answers();
+            reason
+        });
+        assert!(reason.starts_with(expected), "{expected}: {reason}");
+    }
+}
+
+#[test]
 fn a_damaged_frame_is_named_when_the_connection_is_dropped_for_it() {
     let options = device(Model::Switch, "3.3");
     let simulator = Simulator::start(options.clone()).unwrap();

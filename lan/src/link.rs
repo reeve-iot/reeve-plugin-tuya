@@ -126,6 +126,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_device_that_takes_no_more_data_has_stopped_answering() {
+        let device = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = Link::open(&device.local_addr().unwrap().to_string()).unwrap();
+        let link = Link::start(stream, Version::V33, Key([0; key::LENGTH]), Instant::now()).unwrap();
+        let mut writer = link.writer().unwrap();
+        let much = Request { command: crate::frame::HEARTBEAT, text: vec![0; 1024 * 1024] };
+
+        let failure = std::iter::repeat_with(|| writer.send(&much)).find_map(Result::err);
+
+        assert_eq!(failure, Some(Error::Silent));
+    }
+
+    #[test]
     fn agrees_with_tinytuya_on_the_key_of_a_session() {
         let key = Key::parse("0123456789abcdef").unwrap();
         let hex = |key: Key| key.0.map(|byte| format!("{byte:02x}")).concat();

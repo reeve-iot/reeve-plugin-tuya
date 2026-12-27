@@ -83,7 +83,7 @@ For a few plugs the Tuya cloud declares whole volts and watts for values that ar
 | No connection three times in a row, 10 seconds apart | device offline, Degraded; online again with the next answer |
 | No announcement for 30 seconds and no address | the same |
 | A key that does not fit | offline at once when the device proves it, otherwise after three attempts, or after each version was tried once |
-| The connection breaks | a line in the log that says whether the device or the plugin closed it, and why; opened again after a second, or after 10 when it lasted less than 10 seconds; a command that waits for its answer fails. Health stays Healthy until the third failure |
+| The connection breaks | a line in the log that says whether the device or the plugin closed it, and why; opened again after a second, or after 10 when it lasted less than 10 seconds; a command that waits for its answer fails with the same reason. Health stays Healthy until the third failure |
 | The connection breaks within 10 seconds, three times in a row | offline until the next answer |
 | No message for three rounds of 10 seconds | the plugin closes the connection and opens it again |
 | Data points that fit no layout, or not the type | Degraded with the data points; the device does not appear |

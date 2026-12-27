@@ -7,6 +7,7 @@ pub enum Error {
     NoState,
     Silent,
     Unanswered,
+    Stopped,
     Closed,
     Unreadable,
     UnsupportedVersion(String),
@@ -45,6 +46,7 @@ impl fmt::Display for Error {
             Error::Unanswered => {
                 write!(f, "the plugin closed the connection, because the device did not answer a command in time")
             }
+            Error::Stopped => write!(f, "the plugin closed its connections"),
             Error::Closed => write!(f, "the device closed the connection; another program may hold the only one it allows"),
             Error::Unreadable => write!(
                 f,
