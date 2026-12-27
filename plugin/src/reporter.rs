@@ -19,9 +19,20 @@ pub struct Reporter {
 struct Device {
     described: Option<Shape>,
     offline: Option<Error>,
+    told: Vec<Error>,
     problem: Option<Error>,
     report_refused: bool,
     availability_refused: bool,
+}
+
+impl Device {
+    fn is_news(&mut self, reason: &Error) -> bool {
+        let is_news = !self.told.contains(reason);
+        if is_news {
+            self.told.push(reason.clone());
+        }
+        is_news
+    }
 }
 
 impl Reporter {
@@ -44,8 +55,17 @@ impl Reporter {
             }
             Event::Offline { id, reason } => {
                 self.host.warning(format!("{}: {reason}.", self.label(&id)));
-                self.update(&id, |device| device.offline = Some(reason));
+                self.update(&id, |device| {
+                    device.told = vec![reason.clone()];
+                    device.offline = Some(reason);
+                });
                 self.deliver_availability(&id, false);
+            }
+            Event::StillOffline { id, reason } => {
+                if self.update(&id, |device| device.is_news(&reason)) {
+                    self.host.warning(format!("{}: {reason}.", self.label(&id)));
+                }
+                self.update(&id, |device| device.offline = Some(reason));
             }
             Event::Problem { id, reason } => {
                 self.host.warning(format!("{}: {reason}.", self.label(&id)));
@@ -159,6 +179,14 @@ fn not_ready(known: usize, by_reason: &BTreeMap<String, Vec<String>>) -> String 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reason_is_told_once_while_a_device_is_offline() {
+        let mut device = Device::default();
+        let told = [Error::KeyWrong, Error::NoState, Error::KeyWrong, Error::NoState].map(|reason| device.is_news(&reason));
+
+        assert_eq!(told, [true, true, false, false]);
+    }
 
     #[test]
     fn counts_the_devices_that_are_not_ready_and_joins_those_with_the_same_reason() {

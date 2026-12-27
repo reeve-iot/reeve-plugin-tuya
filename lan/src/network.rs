@@ -55,6 +55,7 @@ pub enum Event {
     Reported { id: String, reading: Reading },
     Online { id: String },
     Offline { id: String, reason: Error },
+    StillOffline { id: String, reason: Error },
     Problem { id: String, reason: Error },
     Solved { id: String },
     Lost { id: String, reason: Error },
@@ -332,7 +333,11 @@ impl Inner {
             let live = lock(&device.live);
             (live.address.clone().ok_or(Error::AddressUnknown)?, live.version()?)
         };
-        let stream = Link::open(lookup.find(&address)?)?;
+        let target = lookup.find(&address)?;
+        if self.is_stopped() {
+            return Err(Error::Stopped);
+        }
+        let stream = Link::open(target)?;
         lock(&device.live).socket = stream.try_clone().ok();
         if self.is_stopped() {
             return Err(Error::Closed);
@@ -401,10 +406,14 @@ impl Inner {
             Error::KeyWrong | Error::UnsupportedVersion(_) => (reason, 1, self.poll_interval),
             _ => (reason, FAILURES_UNTIL_OFFLINE, self.poll_interval),
         };
-        let is_known = matches!(&live.presence, Presence::Offline(known) if *known == reason);
-        if live.failures >= patience && !is_known {
-            live.presence = Presence::Offline(reason.clone());
-            self.emit(Event::Offline { id: device.known.id.clone(), reason });
+        if live.failures >= patience {
+            let id = device.known.id.clone();
+            let before = std::mem::replace(&mut live.presence, Presence::Offline(reason.clone()));
+            match before {
+                Presence::Offline(known) if known == reason => {}
+                Presence::Offline(_) => self.emit(Event::StillOffline { id, reason }),
+                Presence::Unknown | Presence::Online => self.emit(Event::Offline { id, reason }),
+            }
         }
         pause
     }
@@ -633,6 +642,50 @@ mod tests {
         assert_eq!(announced("3.2", 1), Err(Error::UnsupportedVersion("3.2".into())));
         assert_eq!(announced("3.4", 1), Ok(Version::V34));
         assert_eq!(announced("3.2", 2), Ok(Version::V33));
+    }
+
+    fn alone(known: KnownDevice) -> (Network, Device, std::sync::mpsc::Receiver<Event>) {
+        let (sender, events) = std::sync::mpsc::channel();
+        let settings = Settings { devices: Vec::new(), poll_interval: Duration::ZERO, broadcasts: false, port: DEVICE_PORT };
+        let network = Network::start(settings, move |event| drop(sender.send(event))).unwrap();
+        (network, Device::new(known, DEVICE_PORT), events)
+    }
+
+    fn lamp(address: String) -> KnownDevice {
+        KnownDevice { id: "lamp".into(), key: Key([0; 16]), address: Some(address), kind: None }
+    }
+
+    #[test]
+    fn a_device_goes_offline_once_however_often_the_reason_changes() {
+        let (network, device, events) = alone(lamp("192.0.2.20".into()));
+        let reasons = ["refused", "timed out"].map(|reason| Error::Unreachable(reason.into()));
+        for reason in reasons.iter().cycle().take(6) {
+            network.inner.part(&device, reason.clone(), false);
+        }
+
+        let id = || "lamp".to_owned();
+        let [refused, timed_out] = reasons;
+        assert_eq!(
+            events.try_iter().collect::<Vec<_>>(),
+            [
+                Event::Offline { id: id(), reason: refused.clone() },
+                Event::StillOffline { id: id(), reason: timed_out.clone() },
+                Event::StillOffline { id: id(), reason: refused },
+                Event::StillOffline { id: id(), reason: timed_out },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_stopped_network_opens_no_connection_after_a_late_lookup() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let (network, device, _events) = alone(lamp(listener.local_addr().unwrap().to_string()));
+        network.stop();
+
+        assert!(network.inner.converse(&device, &mut Lookup::default(), &mut false).is_err());
+
+        assert_eq!(listener.accept().unwrap_err().kind(), io::ErrorKind::WouldBlock);
     }
 
     #[test]

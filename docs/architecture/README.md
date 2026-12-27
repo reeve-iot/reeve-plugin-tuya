@@ -83,7 +83,8 @@ For a few plugs the Tuya cloud declares whole volts and watts for values that ar
 | Event | Behaviour |
 |---|---|
 | No connection three times in a row, 10 seconds apart | device offline, Degraded; online again with the next answer |
-| The name server does not answer within 15 seconds | counts as no connection; the lookup goes on, and the next attempt waits for its answer |
+| The name server does not answer within 15 seconds | counts as no connection; the lookup goes on, and the next attempt waits for its answer. The device is offline after about a minute |
+| The reason changes while a device is offline | the health shows the latest one; each reason is written to the log once until the device is online again |
 | No announcement for 30 seconds and no address | the same |
 | A key that does not fit | offline at once when the device proves it, otherwise after three attempts, or after each version was tried once |
 | The connection breaks | a line in the log that says whether the device or the plugin closed it, and why; opened again after a second, or after 10 when it lasted less than 10 seconds; a command that waits for its answer fails with the same reason, except that one nobody answers has a message of its own, and that version 3.1 points to the key. Health stays Healthy until the third failure |
