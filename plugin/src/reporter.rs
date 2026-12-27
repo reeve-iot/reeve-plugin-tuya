@@ -20,6 +20,8 @@ struct Device {
     described: Option<Shape>,
     offline: Option<Error>,
     problem: Option<Error>,
+    report_refused: bool,
+    availability_refused: bool,
 }
 
 impl Reporter {
@@ -29,21 +31,27 @@ impl Reporter {
 
     pub fn take(&self, event: Event) {
         match event {
-            Event::Reported { id, reading } => self.deliver(&id, |reporter| reporter.report(&id, &reading)),
+            Event::Reported { id, reading } => {
+                let refused = !self.deliver(&id, |reporter| reporter.report(&id, &reading));
+                self.update(&id, |device| device.report_refused = refused);
+            }
             Event::Online { id } => {
                 self.update(&id, |device| device.offline = None);
-                self.deliver(&id, |reporter| reporter.available(&id, true));
+                self.deliver_availability(&id, true);
             }
             Event::Offline { id, reason } => {
                 self.host.warning(format!("{}: {reason}.", self.label(&id)));
                 self.update(&id, |device| device.offline = Some(reason));
-                self.deliver(&id, |reporter| reporter.available(&id, false));
+                self.deliver_availability(&id, false);
             }
             Event::Problem { id, reason } => {
                 self.host.warning(format!("{}: {reason}.", self.label(&id)));
                 self.update(&id, |device| device.problem = Some(reason));
             }
             Event::Solved { id } => self.update(&id, |device| device.problem = None),
+            Event::Lost { id, reason } => {
+                self.host.info(format!("{}: the connection is opened again: {reason}.", self.label(&id)))
+            }
             Event::Stranger { id } => {
                 self.host.info(format!("The device {id} is left out: it has no local key in the configuration."));
                 lock(&self.strangers).insert(id);
@@ -67,6 +75,9 @@ impl Reporter {
             let reason = match known.and_then(|device| device.offline.as_ref().or(device.problem.as_ref())) {
                 Some(reason) => reason.to_string(),
                 None if without_state.contains(id) => "no state yet".to_owned(),
+                None if known.is_some_and(|device| device.report_refused || device.availability_refused) => {
+                    "Reeve did not take the last report".to_owned()
+                }
                 None => continue,
             };
             by_reason.entry(reason).or_default().push(self.label(id));
@@ -105,12 +116,19 @@ impl Reporter {
         self.host.device_availability(&DeviceAvailabilityRequest::new(id, online))
     }
 
-    fn deliver(&self, id: &str, report: impl FnOnce(&Reporter) -> Result<()>) {
-        if let Err(error) = report(self)
+    fn deliver_availability(&self, id: &str, online: bool) {
+        let refused = !self.deliver(id, |reporter| reporter.available(id, online));
+        self.update(id, |device| device.availability_refused = refused);
+    }
+
+    fn deliver(&self, id: &str, report: impl FnOnce(&Reporter) -> Result<()>) -> bool {
+        let outcome = report(self);
+        if let Err(error) = &outcome
             && !self.host.is_cancelled()
         {
             self.host.warning(format!("{}: Reeve did not take a report: {error}", self.label(id)));
         }
+        outcome.is_ok()
     }
 
     fn update<T>(&self, id: &str, change: impl FnOnce(&mut Device) -> T) -> T {

@@ -110,12 +110,19 @@ impl Line<'_> {
 
 fn is_address(address: &str) -> bool {
     let (host, port) = address.split_once(':').map_or((address, None), |(host, port)| (host, Some(port)));
-    let host_is_valid = if host.chars().all(|c| c.is_ascii_digit() || c == '.') {
-        host.parse::<Ipv4Addr>().is_ok()
+    let last = host.rsplit('.').next().unwrap_or(host);
+    let looks_like_a_number = last.starts_with("0x") || last.chars().all(|c| c.is_ascii_digit());
+    let host_is_valid = if looks_like_a_number {
+        host.parse::<Ipv4Addr>().is_ok_and(|ip| !ip.is_multicast() && !ip.is_broadcast() && !ip.is_unspecified())
     } else {
-        host.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
+        host.split('.').all(is_label)
     };
     host_is_valid && port.is_none_or(|port| port.parse::<u16>().is_ok_and(|port| port != 0))
+}
+
+fn is_label(label: &str) -> bool {
+    let is_framed = label.starts_with('-') || label.ends_with('-');
+    !label.is_empty() && !is_framed && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
 #[cfg(test)]
@@ -162,6 +169,19 @@ mod tests {
         assert!(refusal("", ID).starts_with("deviceKeys, line 1: write a key as id, key"));
         assert!(refusal("", &format!("{keys}\n{keys}")).contains("two keys"));
         assert!(refusal("", "***\n").contains("*** only stands for the keys saved before"));
+    }
+
+    #[test]
+    fn refuses_an_address_no_device_can_have() {
+        for address in
+            ["0x7f.0.0.1", "0x7f000001", "224.0.0.1", "239.1.2.3", "255.255.255.255", "0.0.0.0", "-", "a..b", "-a.b", "127.1"]
+        {
+            let refusal = refusal(&format!("{ID}, , {address}"), &format!("{ID}, {KEY}"));
+            assert!(refusal.contains(&format!("'{address}' is not an address")), "{refusal}");
+        }
+        for address in ["192.0.2.20:6669", "plug.example", "desk-lamp", "plug7"] {
+            read(&format!("{ID}, , {address}"), &format!("{ID}, {KEY}")).unwrap();
+        }
     }
 
     #[test]

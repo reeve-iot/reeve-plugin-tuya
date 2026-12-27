@@ -17,8 +17,12 @@ Security fixes go into the newest release.
 - The local keys are a secret field, which Reeve stores encrypted. The plugin never writes a key to the log or into a
   message.
 - Protocol versions 3.4 and 3.5 negotiate a key for each connection and authenticate every message. Version 3.3
-  encrypts with the local key but does not authenticate, and 3.1 sends the state unencrypted. The plugin cannot raise the
-  version of a device.
+  encrypts with the local key but does not authenticate. Version 3.1 sends the state unencrypted, and the plugin does not
+  check the digest in its reports, because how devices compute it is not documented. The plugin cannot raise the version
+  of a device.
+- Someone who can alter the traffic of an open connection can repeat an earlier report, in every version, and Reeve then
+  shows an old state until the next report. The sequence numbers of the devices are no protection: firmware uses them
+  differently, and some send always zero. A repeated acknowledgement does not confirm a command.
 - An announcement on the network proves nothing: its encryption uses a key that is publicly known. The plugin connects
   only to devices whose key it has, at the address the announcement came from, never at a loopback address or one named
   inside the announcement. Someone on the network can forge an announcement and so keep a device offline, or make the

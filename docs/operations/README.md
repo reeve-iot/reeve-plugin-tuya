@@ -52,7 +52,8 @@ bf0123456789abcdefghil, , , switch
 
 - `id`: the device id, 10 to 32 letters and digits. The app calls it the virtual ID.
 - `name`: the first name of the device in Reeve. Without one it is `Tuya <id>`. A name cannot contain a comma.
-- `address`: an IPv4 address or a host name, with `:port` when the device does not use 6668. With an address, the
+- `address`: an IPv4 address or a host name (an address is the safer choice, because a slow name server holds up the
+  connection), with `:port` when the device does not use 6668. With an address, the
   plugin always uses it and ignores where the device announces itself.
 - `type`: `switch` or `light`. Plugs that measure and most bulbs are recognised without it. The plugin does not guess
   about other devices, because a heater or a garage door reports the same data points as a switch.
@@ -84,10 +85,15 @@ The device's `sourceId` is its Tuya device id.
 
 - A light shows either its colour temperature or its colour, whichever is active. While it runs a scene it shows neither
   and no brightness; a new brightness, temperature or colour ends the scene.
-- The devices do not tell the range of their colour temperature. The plugin assumes 2000 to 6500 K, as Home Assistant
-  does, so the values are approximate.
+- The devices do not tell the range of their colour temperature. The plugin assumes 2000 to 6500 K, as the Tuya
+  integration of Home Assistant does, whose readings it is tested against. tuya-local assumes 2700 to 6500 K for most
+  lights. The values are approximate.
 - Voltage and power are read as tenths, or as hundredths when the voltage would otherwise be above 500 V.
 - The USB sockets of a power strip are often data point 7, which is channel 6.
+
+- A command succeeds when the device reports the new values. When a device acknowledges a command but keeps other values, such
+  as a brightness it limits, the command fails and Reeve shows what the device reports.
+- A command that switches a light off and sets its brightness, temperature or colour only switches it off.
 
 ## Health
 
@@ -95,7 +101,7 @@ The device's `sourceId` is its Tuya device id.
 |---|---|
 | NotConfigured | a line of the configuration is wrong |
 | Healthy | every configured device answers; the message counts them and lists devices heard on the network that have no key. Also a replica that waits because another one holds the connections |
-| Degraded | a device is offline, does not accept the connection, needs a type, or has not reported a state; or broadcasts cannot be received although a device relies on them. The message starts with how many devices are not ready and names them under each reason |
+| Degraded | a device is offline, does not accept the connection, needs a type, or has not reported a state; Reeve refused the last report of a device; or broadcasts cannot be received although a device relies on them. The message starts with how many devices are not ready and names them under each reason |
 
 What each message means is in the [FAQ](../faq.md).
 

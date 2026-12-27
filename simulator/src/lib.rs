@@ -95,6 +95,12 @@ impl Simulator {
         }
     }
 
+    pub fn send_garbage(&self) {
+        if let Some(line) = &mut *self.shared.line.lock().unwrap() {
+            let _ = line.stream.write_all(b"garbage");
+        }
+    }
+
     pub fn hold_answers(&self) {
         *self.shared.holding.lock().unwrap() = true;
     }

@@ -24,6 +24,8 @@ pub enum Error {
     Unreachable(String),
     Refused(u32),
     Unconfirmed,
+    NotApplied,
+    KeyDoubtful,
     GivenUp,
 }
 
@@ -61,6 +63,11 @@ impl fmt::Display for Error {
             Error::Unreachable(reason) => write!(f, "the device cannot be reached: {reason}"),
             Error::Refused(code) => write!(f, "the device refused the command with code {code}"),
             Error::Unconfirmed => write!(f, "the device did not confirm the command"),
+            Error::NotApplied => write!(f, "the device acknowledged the command but does not report the new values"),
+            Error::KeyDoubtful => write!(
+                f,
+                "the device did not take the command; with version 3.1 of the protocol a wrong local key shows only here, so check the key"
+            ),
             Error::GivenUp => write!(f, "the command was given up before its turn came"),
         }
     }

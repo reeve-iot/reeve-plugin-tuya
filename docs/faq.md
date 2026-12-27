@@ -10,6 +10,19 @@ connected to the device, and it allows only one local connection. The protocol d
 Fix: close the app and stop other software that controls the device locally. If that does not help, [read the
 key](operations/README.md#local-keys) again.
 
+### The device did not take the command, version 3.1
+
+Cause: a device with version 3.1 of the protocol tells its state without a key, so it looks healthy even with a wrong one.
+Only a command shows the mistake.
+
+Fix: [read the key](operations/README.md#local-keys) again.
+
+### The device acknowledged the command but does not report the new values
+
+Cause: the device limits the value, or ignored the command.
+
+Fix: none needed when Reeve shows a value near the wanted one. Otherwise check the device in its app.
+
 ### The device closed the connection
 
 Cause: the device dropped the connection several times soon after it was opened, mostly because another program connects

@@ -2,9 +2,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use reeve_plugin::Result;
 use reeve_plugin::harness::{Harness, Instance};
 use reeve_plugin::records::ConnectionHeldResponse;
+use reeve_plugin::{Error, Result};
 use serde_json::{Value, json};
 use tuya_simulator::{Habit, Model, Options, Simulator};
 
@@ -303,6 +303,21 @@ fn an_instance_that_holds_the_connections_already_opens_them() {
     instance.start().unwrap();
 
     state(&harness, |_| true);
+    instance.stop().unwrap();
+}
+
+#[test]
+fn a_report_that_reeve_refuses_shows_in_the_health() {
+    let (id, simulator) = simulate(Model::Switch);
+    let harness = plugin();
+    harness.answer("device.discovered", |_: Value| Err::<Value, _>(Error::new("no room")));
+    let instance = harness.create(configured(&id, &simulator, "switch"));
+    instance.start().unwrap();
+
+    wait_health(&instance, |status, message| status == "Degraded" && message.contains("Reeve did not take"));
+    harness.answer("device.discovered", |_: Value| Ok(json!({})));
+    simulator.set(1, json!(true));
+    wait_health(&instance, |status, _| status == "Healthy");
     instance.stop().unwrap();
 }
 

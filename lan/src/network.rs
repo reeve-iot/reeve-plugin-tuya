@@ -4,14 +4,13 @@ use std::io;
 use std::net::{Shutdown, TcpStream};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use crate::broadcast::Announcement;
 use crate::discovery::{Discovery, PORTS};
-use crate::frame::{Message, NEW_QUERY, QUERY, Version};
+use crate::frame::{CONTROL, Message, NEW_CONTROL, NEW_QUERY, QUERY, Version};
 use crate::key::Key;
 use crate::link::{Link, Writer};
 use crate::request::{self, Request};
@@ -24,6 +23,8 @@ pub const MOST_STRANGERS: usize = 64;
 const VERSIONS_TO_TRY: [Version; 4] = [Version::V33, Version::V34, Version::V35, Version::V31];
 const PATIENCE_FOR_THE_STATE: Duration = Duration::from_secs(5);
 const PATIENCE_FOR_AN_ANSWER: Duration = Duration::from_secs(5);
+const PATIENCE_AFTER_AN_ANSWER: Duration = Duration::from_secs(2);
+const PATIENCE_TO_STOP: Duration = Duration::from_secs(1);
 const LONGEST_PAUSE_BETWEEN_QUESTIONS: Duration = Duration::from_secs(60);
 const PAUSE_AFTER_A_LOST_LINK: Duration = Duration::from_secs(1);
 const FAILURES_UNTIL_OFFLINE: usize = 3;
@@ -56,6 +57,7 @@ pub enum Event {
     Offline { id: String, reason: Error },
     Problem { id: String, reason: Error },
     Solved { id: String },
+    Lost { id: String, reason: Error },
     Stranger { id: String },
 }
 
@@ -71,7 +73,8 @@ impl Network {
             devices,
             port,
             strangers: Mutex::default(),
-            threads: Mutex::default(),
+            running: Mutex::default(),
+            ended: Condvar::new(),
             deaf: Mutex::default(),
             stopped: Mutex::new(false),
             stopping: Condvar::new(),
@@ -133,10 +136,8 @@ impl Network {
         for device in self.inner.devices.values() {
             lock(&device.live).hang_up();
         }
-        let threads = std::mem::take(&mut *lock(&self.inner.threads));
-        for thread in threads {
-            let _ = thread.join();
-        }
+        let running = lock(&self.inner.running);
+        drop(self.inner.ended.wait_timeout_while(running, PATIENCE_TO_STOP, |running| *running > 0));
     }
 }
 
@@ -180,23 +181,29 @@ struct Live {
     is_steady: bool,
     socket: Option<TcpStream>,
     writer: Option<Writer>,
+    unanswered: usize,
     pending: Option<Pending>,
 }
 
 struct Pending {
     sequence: u32,
     command: u32,
-    points: Fields,
-    done: Sender<Result<(), Error>>,
+    wanted: Fields,
+    seen: Fields,
+    is_acknowledged: bool,
+    progress: Sender<Progress>,
+}
+
+enum Progress {
+    Acknowledged,
+    Reported,
+    Refused(u32),
 }
 
 impl Pending {
-    fn is_answered_by(&self, message: &Message, version: Version) -> bool {
-        message.command == self.command && (version == Version::V35 || message.sequence == self.sequence)
-    }
-
-    fn is_visible_in(&self, points: &Fields) -> bool {
-        self.points.iter().all(|(point, wanted)| points.get(point) == Some(wanted))
+    fn see(&mut self, points: &Fields) -> bool {
+        self.seen.extend(points.clone());
+        self.wanted.iter().all(|(point, wanted)| self.seen.get(point).is_some_and(|seen| is_same(seen, wanted)))
     }
 }
 
@@ -204,7 +211,8 @@ struct Inner {
     devices: BTreeMap<String, Arc<Device>>,
     port: u16,
     strangers: Mutex<HashSet<String>>,
-    threads: Mutex<Vec<JoinHandle<()>>>,
+    running: Mutex<usize>,
+    ended: Condvar,
     deaf: Mutex<HashMap<u16, String>>,
     stopped: Mutex<bool>,
     stopping: Condvar,
@@ -212,16 +220,31 @@ struct Inner {
     sink: Box<dyn Fn(Event) + Send + Sync>,
 }
 
+struct Running(Arc<Inner>);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        *lock(&self.0.running) -= 1;
+        self.0.ended.notify_all();
+    }
+}
+
 impl Inner {
     fn emit(&self, event: Event) {
-        (self.sink)(event);
+        if !self.is_stopped() {
+            (self.sink)(event);
+        }
     }
 
     fn spawn(self: &Arc<Self>, work: impl FnOnce(&Inner) + Send + 'static) -> io::Result<()> {
         let inner = self.clone();
-        let thread = std::thread::Builder::new().stack_size(STACK_OF_A_THREAD).spawn(move || work(&inner))?;
-        lock(&self.threads).push(thread);
-        Ok(())
+        *lock(&self.running) += 1;
+        let running = Running(self.clone());
+        let work = move || {
+            let _running = running;
+            work(&inner);
+        };
+        std::thread::Builder::new().stack_size(STACK_OF_A_THREAD).spawn(work).map(drop)
     }
 
     fn stops_within(&self, wait: Duration) -> bool {
@@ -293,6 +316,9 @@ impl Inner {
             let mut knows_the_state = false;
             let Err(reason) = self.converse(device, &mut knows_the_state);
             let reason = if reason == Error::Closed && !knows_the_state { Error::NotAccepted } else { reason };
+            if knows_the_state {
+                self.emit(Event::Lost { id: device.known.id.clone(), reason: reason.clone() });
+            }
             if self.is_stopped() || self.stops_within(self.part(device, reason)) {
                 return;
             }
@@ -350,6 +376,7 @@ impl Inner {
         live.writer = None;
         live.socket = None;
         live.pending = None;
+        live.unanswered = 0;
         let short_pause = PAUSE_AFTER_A_LOST_LINK.min(self.poll_interval);
         if std::mem::take(&mut live.is_steady) {
             live.failures = 0;
@@ -377,14 +404,7 @@ impl Inner {
 
     fn take(&self, device: &Device, message: &Message, version: Version) -> Result<bool, Error> {
         let mut live = lock(&device.live);
-        if let Some(pending) = live.pending.take_if(|pending| pending.is_answered_by(message, version)) {
-            if message.code == 0 {
-                self.accept(device, &mut live, pending.points);
-                let _ = pending.done.send(Ok(()));
-            } else {
-                let _ = pending.done.send(Err(Error::Refused(message.code)));
-            }
-        }
+        live.take_an_answer(&device.known.id, message, version)?;
         let is_a_query = [QUERY, NEW_QUERY].contains(&message.command);
         if is_a_query && message.text.windows(POINTS_ARE_NOT_VALID.len()).any(|part| part == POINTS_ARE_NOT_VALID) {
             if version == Version::V35 || std::mem::replace(&mut live.asks_by_number, true) {
@@ -394,8 +414,8 @@ impl Inner {
             return Ok(false);
         }
         let Some(points) = points_of(&message.text) else { return Ok(false) };
-        if let Some(pending) = live.pending.take_if(|pending| pending.is_visible_in(&points)) {
-            let _ = pending.done.send(Ok(()));
+        if let Some(pending) = live.pending.take_if(|pending| pending.see(&points)) {
+            let _ = pending.progress.send(Progress::Reported);
         }
         if live.proven.replace(version).is_none() {
             live.failures = 0;
@@ -448,31 +468,79 @@ impl Inner {
         if given_up() {
             return Err(Error::GivenUp);
         }
-        let answer = {
+        let (progress, version) = {
             let mut live = lock(&device.live);
             if let (None, Presence::Offline(reason)) = (&live.writer, &live.presence) {
                 return Err(reason.clone());
             }
-            let points = live.state.request(change)?;
+            let wanted = live.state.request(change)?;
             let version = live.writer.as_ref().ok_or(Error::NotConnected)?.version();
-            let request = request::control(id, version, &points);
+            let request = request::control(id, version, &wanted);
             let sequence = live.send(&request)?;
-            let (done, answer) = channel();
-            live.pending = Some(Pending { sequence, command: request.command, points, done });
-            answer
+            let (sender, progress) = channel();
+            live.unanswered += 1;
+            live.pending = Some(Pending {
+                sequence,
+                command: request.command,
+                wanted,
+                seen: Fields::new(),
+                is_acknowledged: false,
+                progress: sender,
+            });
+            (progress, version)
         };
-        match answer.recv_timeout(PATIENCE_FOR_AN_ANSWER) {
-            Ok(answer) => answer,
-            Err(RecvTimeoutError::Disconnected) => Err(Error::Closed),
-            Err(RecvTimeoutError::Timeout) => {
-                lock(&device.live).hang_up();
-                Err(Error::Unconfirmed)
+        let mut patience = PATIENCE_FOR_AN_ANSWER;
+        let unconfirmed = loop {
+            match progress.recv_timeout(patience) {
+                Ok(Progress::Reported) => return Ok(()),
+                Ok(Progress::Refused(code)) => return Err(Error::Refused(code)),
+                Ok(Progress::Acknowledged) => patience = PATIENCE_AFTER_AN_ANSWER,
+                Err(RecvTimeoutError::Disconnected) => break Error::Closed,
+                Err(RecvTimeoutError::Timeout) => {
+                    let mut live = lock(&device.live);
+                    live.pending = None;
+                    match progress.try_recv() {
+                        Ok(Progress::Reported) => return Ok(()),
+                        _ if patience == PATIENCE_AFTER_AN_ANSWER => return Err(Error::NotApplied),
+                        _ => live.hang_up(),
+                    }
+                    break Error::Unconfirmed;
+                }
             }
-        }
+        };
+        Err(if version == Version::V31 { Error::KeyDoubtful } else { unconfirmed })
+    }
+}
+
+fn is_same(seen: &Value, wanted: &Value) -> bool {
+    match (seen, wanted) {
+        (Value::String(seen), Value::String(wanted)) => seen.eq_ignore_ascii_case(wanted),
+        _ => seen == wanted,
     }
 }
 
 impl Live {
+    fn take_an_answer(&mut self, id: &str, message: &Message, version: Version) -> Result<(), Error> {
+        if ![CONTROL, NEW_CONTROL].contains(&message.command) {
+            return Ok(());
+        }
+        let is_the_last_one = if version == Version::V35 {
+            self.unanswered = self.unanswered.saturating_sub(1);
+            self.unanswered == 0
+        } else {
+            self.pending.as_ref().is_some_and(|pending| pending.sequence == message.sequence)
+        };
+        let Some(pending) = self.pending.as_mut().filter(|pending| pending.command == message.command) else { return Ok(()) };
+        if message.code != 0 && is_the_last_one {
+            let _ = pending.progress.send(Progress::Refused(message.code));
+            self.pending = None;
+        } else if message.code == 0 && !std::mem::replace(&mut pending.is_acknowledged, true) {
+            let _ = pending.progress.send(Progress::Acknowledged);
+            return self.ask_for_the_state(id);
+        }
+        Ok(())
+    }
+
     fn hang_up(&mut self) {
         self.pending = None;
         if let Some(socket) = &self.socket {

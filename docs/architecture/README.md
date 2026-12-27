@@ -32,7 +32,10 @@ asks a metering plug for fresh values just as often, and asks for the whole stat
 announcements, one per UDP port. The plugin asks for announcements after 1, 2, 4 seconds and so on, then once a minute.
 
 Commands to one device wait in a line and are served in the order in which they came. A command whose caller has given up
-by the time its turn comes is not sent. A command succeeds when the device acknowledges it or reports the wanted values.
+by the time its turn comes is not sent. A command succeeds only when the device reports the wanted
+values; the state in Reeve never comes from a command. After an acknowledgement the plugin asks for the state and waits 2
+seconds for the values. In version 3.5 an acknowledgement does not say which command it belongs to, so the plugin counts
+them.
 
 ## Protocol
 
@@ -78,16 +81,18 @@ For a few plugs the Tuya cloud declares whole volts and watts for values that ar
 | No connection three times in a row, 10 seconds apart | device offline, Degraded; online again with the next answer |
 | No announcement for 30 seconds and no address | the same |
 | A key that does not fit | offline at once when the device proves it, otherwise after three attempts, or after each version was tried once |
-| The connection breaks | opened again after a second; a command that waits for its answer fails |
+| The connection breaks | a line in the log; opened again after a second, or after 10 when it lasted less than 10 seconds; a command that waits for its answer fails. Health stays Healthy until the third failure |
 | The connection breaks within 10 seconds, three times in a row | offline until the next answer |
 | No message for three rounds of 10 seconds | the connection is closed and opened again |
 | Data points that fit no layout, or not the type | Degraded with the data points; the device does not appear |
 | A damaged frame | the connection is closed and opened again; a frame that the key does not open is skipped once the key has proved right |
+| The instance stops during a connection attempt | the attempt is left to end by itself after at most a second of waiting; it reports nothing any more |
 | A UDP port cannot be opened | tried again after 1 second, up to once a minute; Degraded when a device relies on it |
 | More than 64 devices without a key | the others are not listed |
-| A command is not confirmed within 5 seconds | it fails, and the connection is opened again, so that a late answer cannot confirm the next command |
+| A command is acknowledged but not carried out | it fails after 2 seconds; the state stays what the device reports |
+| A command is not answered within 5 seconds | it fails, and the connection is opened again, so that a late answer cannot confirm the next command |
 | A command fails | the caller gets the reason; the command is not repeated |
-| Reeve does not take a report | a line in the log; the device is reported again with its next change or a resync |
+| Reeve does not take a report | a line in the log, Degraded; the device is reported again with its next change or a resync |
 
 ## Rules for contributors
 

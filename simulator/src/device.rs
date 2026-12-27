@@ -56,6 +56,9 @@ pub enum Habit {
     ReportsWithoutAnswering,
     RefusesCommands,
     IgnoresCommands,
+    AcknowledgesOnly,
+    LimitsBrightness,
+    AcknowledgesLate,
     HidesItsState,
 }
 
@@ -79,13 +82,14 @@ pub struct Device {
     options: Options,
     points: BTreeMap<u8, Value>,
     received: Vec<Received>,
+    late: Vec<Vec<u8>>,
 }
 
 impl Device {
     pub fn new(options: Options) -> Device {
         let points = options.model.points();
         let points = points.as_object().unwrap().iter().map(|(number, value)| (number.parse().unwrap(), value.clone())).collect();
-        Device { options, points, received: Vec::new() }
+        Device { options, points, received: Vec::new(), late: Vec::new() }
     }
 
     pub fn wire(&self) -> Wire {
@@ -157,16 +161,29 @@ impl Device {
         match habit {
             Habit::RefusesCommands => return vec![wire.answer(call, 1, b"")],
             Habit::IgnoresCommands => return Vec::new(),
+            Habit::AcknowledgesOnly => return vec![wire.answer(call, 0, b"")],
+            Habit::AcknowledgesLate if !self.late.is_empty() => {
+                let mut replies = std::mem::take(&mut self.late);
+                replies.extend(replies.clone());
+                replies.push(wire.answer(call, 1, b""));
+                return replies;
+            }
             _ => {}
         }
         let mut replies = Vec::new();
-        if habit != Habit::ReportsWithoutAnswering {
-            replies.push(wire.answer(call, 0, b""));
+        match habit {
+            Habit::ReportsWithoutAnswering | Habit::LimitsBrightness => {}
+            Habit::AcknowledgesLate => self.late.push(wire.answer(call, 0, b"")),
+            _ => replies.push(wire.answer(call, 0, b"")),
         }
         for (number, value) in call.points() {
+            let value = if habit == Habit::LimitsBrightness && number == 22 { 100.into() } else { value };
             if self.points.insert(number, value.clone()) != Some(value.clone()) || habit == Habit::ReportsWithoutAnswering {
                 replies.push(wire.push(number, value));
             }
+        }
+        if habit == Habit::LimitsBrightness {
+            replies.push(wire.answer(call, 0, b""));
         }
         replies
     }

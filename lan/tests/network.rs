@@ -85,6 +85,19 @@ impl Listener {
         }
     }
 
+    fn expect_no_other_reading(&self) {
+        self.network.repeat_reports();
+        let mut readings = Vec::new();
+        while let Ok(event) = self.events.lock().unwrap().try_recv() {
+            readings.extend(match event {
+                Event::Reported { reading, .. } => Some(reading),
+                _ => None,
+            });
+        }
+        readings.dedup();
+        assert_eq!(readings.len(), 1, "{readings:?}");
+    }
+
     fn offline(&self) -> Error {
         self.wait("an offline device", |event| match event {
             Event::Offline { reason, .. } => Some(reason),
@@ -232,6 +245,79 @@ fn a_command_that_the_device_refuses_or_ignores_fails() {
         assert_eq!(listener.change(&options, turn(0, true)), Err(reason));
         assert_eq!(simulator.point(1), false);
     }
+}
+
+#[test]
+fn a_command_that_is_acknowledged_but_not_carried_out_changes_nothing() {
+    for version in VERSIONS {
+        let options = Options { habit: Habit::AcknowledgesOnly, ..device(Model::Switch, version) };
+        let simulator = Simulator::start(options.clone()).unwrap();
+        let listener = Listener::start(known(&options, &simulator, Some(Kind::Switch)));
+        listener.channels(&[(0, false)]);
+
+        assert_eq!(listener.change(&options, turn(0, true)), Err(Error::NotApplied), "{version}");
+        assert_eq!(listener.change(&options, turn(0, false)), Ok(()), "{version}");
+        listener.expect_no_other_reading();
+    }
+}
+
+#[test]
+fn a_brightness_that_the_device_limits_is_reported_as_the_device_has_it() {
+    for version in VERSIONS {
+        let options = Options { habit: Habit::LimitsBrightness, ..device(Model::Bulb, version) };
+        let simulator = Simulator::start(options.clone()).unwrap();
+        let listener = Listener::start(known(&options, &simulator, None));
+        listener.light(|light| light.brightness == Some(50));
+
+        let half = Change { brightness: Some(80), ..Change::default() };
+        assert_eq!(listener.change(&options, half), Err(Error::NotApplied), "{version}");
+        listener.light(|light| light.brightness == Some(9));
+        listener.expect_no_other_reading();
+    }
+}
+
+#[test]
+fn a_late_and_repeated_acknowledgement_does_not_confirm_the_next_command() {
+    for version in ["3.3", "3.4", "3.5"] {
+        let options = Options { habit: Habit::AcknowledgesLate, ..device(Model::Switch, version) };
+        let simulator = Simulator::start(options.clone()).unwrap();
+        let listener = Listener::start(known(&options, &simulator, Some(Kind::Switch)));
+        listener.channels(&[(0, false)]);
+
+        assert_eq!(listener.change(&options, turn(0, true)), Ok(()), "{version}");
+        listener.channels(&[(0, true)]);
+        let refused = listener.change(&options, turn(0, false)).unwrap_err();
+        assert!(matches!(refused, Error::Refused(1) | Error::NotApplied), "{version}: {refused:?}");
+        assert_eq!(simulator.point(1), true);
+        listener.expect_no_other_reading();
+    }
+}
+
+#[test]
+fn a_command_that_version_3_1_leaves_open_points_to_the_key() {
+    let options = device(Model::Switch, "3.1");
+    let simulator = Simulator::start(options.clone()).unwrap();
+    let wrong = KnownDevice { key: Key::parse("another-key-0001").unwrap(), ..known(&options, &simulator, Some(Kind::Switch)) };
+    let listener = Listener::start(wrong);
+    listener.channels(&[(0, false)]);
+
+    assert_eq!(listener.change(&options, turn(0, true)), Err(Error::KeyDoubtful));
+}
+
+#[test]
+fn a_damaged_frame_is_named_when_the_connection_is_dropped_for_it() {
+    let options = device(Model::Switch, "3.3");
+    let simulator = Simulator::start(options.clone()).unwrap();
+    let listener = Listener::start(known(&options, &simulator, Some(Kind::Switch)));
+    listener.channels(&[(0, false)]);
+
+    simulator.send_garbage();
+
+    let reason = listener.wait("a lost connection", |event| match event {
+        Event::Lost { reason, .. } => Some(reason),
+        _ => None,
+    });
+    assert_eq!(reason, Error::Unreadable);
 }
 
 #[test]
