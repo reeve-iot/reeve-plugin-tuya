@@ -23,7 +23,9 @@ and with recorded values, **not yet with real devices**.
 | Bulbs and strips, with data points 20 to 24, or 1 to 5 with a mode | light with brightness, colour temperature and colour, as far as the device has them | not needed |
 | Dimmers, and lights without a mode in data points 1 to 4 | light with brightness, and colour temperature where data point 4 has it | `light` |
 
-The versions 3.1, 3.3, 3.4 and 3.5 of the protocol are supported.
+The versions 3.1, 3.3, 3.4 and 3.5 of the protocol are supported. The plugin was run against tuyamock, an independent
+simulator, in 3.3, 3.4 and 3.5. Version 3.1 is covered only by the simulator of this repository and by frames made with
+tinytuya.
 
 Not supported:
 
