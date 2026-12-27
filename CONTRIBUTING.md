@@ -48,6 +48,8 @@ They need no device and no Reeve backend.
 - `PLUGINDEV_VERSION` in both workflows is the version of the tool that packs the plugin. It is at least the SDK
   version of the plugin.
 - The library and the simulator each implement the protocol. A change to it is made twice, never shared.
+- `tools/third-party-notices/about.hbs` lists the notices that crates carry only inside source files. When a crate is
+  added or moved to another version, search its sources for new ones.
 - `executable` in `reeve-plugin.json` is the name of the package in `plugin/`.
 
 ## Third-party code
@@ -71,8 +73,9 @@ for user-visible changes.
 CodeRabbit reviews a pull request once, when it is opened. Comment `@coderabbitai review` to review the commits since
 then. Its settings live in `.coderabbit.yaml`.
 
-SonarCloud analyses the code and its test coverage when the repository has the secret `SONAR_TOKEN`; without it the job
-does nothing. The project is described in `sonar-project.properties`.
+SonarCloud analyses the code and its test coverage when the repository has the secret `SONAR_TOKEN`. Without it the job is
+green too, and a notice in the run says that nothing was analysed. With it the job uploads the source to SonarCloud, also
+while the repository is private. The project is described in `sonar-project.properties`.
 
 Renovate keeps the crates and the GitHub Actions up to date. The Reeve SDK, the Rust toolchain in
 `rust-toolchain.toml`, and the versions of `cargo-about`, `cargo-llvm-cov`,
@@ -85,6 +88,10 @@ hand.
 2. Merge to `main`, then push the tag `vX.Y.Z`, or `vX.Y.Z-rc.N` for a prerelease. The tag sets the version of the
    plugin.
 
+The workflow first checks that the tagged commit is on `main`. That guards against a mistake, not against an attacker: the
+workflow file comes from the tagged commit, so whoever can push a tag can also change the check. What protects the signing
+key is the environment `release` described below.
+
 The Release workflow (`.github/workflows/release.yml`) runs CI and packs the two programs that CI tested, so a release
 never contains a build that was not tested. It signs them with the `REEVE_PLUGIN_SIGNING_KEY` secret of the GitHub
 Environment `release` under the `reeve` signer label. The secret must hold the Reeve publisher key; the workflow
@@ -96,5 +103,6 @@ After the first release a maintainer makes the package public in the organisatio
 job again.
 
 The signing key is an environment secret only, with no repository-level copy. A maintainer creates the `release`
-environment once, with the secret and a deployment rule that admits only release tags (`v*`), as a tag rule rather
-than a branch rule, so no other workflow or branch can read the key.
+environment once, with the secret, **a required reviewer**, and a deployment rule that admits only release tags (`v*`), as
+a tag rule rather than a branch rule. Without the reviewer, anyone who can push a tag can reach the key. Only an owner of
+the repository can set this up.

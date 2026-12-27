@@ -23,8 +23,23 @@ env:
   PLUGIN_ARTIFACT: ghcr.io/reeve-iot/reeve-plugin-tuya
 
 jobs:
+  on-main:
+    name: Check that the tag is on main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "$GITHUB_REF_NAME points to a commit that is not on main; merge it first"; exit 1; }
+
   ci:
     name: CI
+    needs: on-main
     uses: ./.github/workflows/ci.yml
 
   pack-plugin:
@@ -91,6 +106,7 @@ jobs:
 
   build-notes:
     name: Build release notes
+    needs: on-main
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -142,8 +158,11 @@ jobs:
           oras="$RUNNER_TEMP/oras"
           version="${GITHUB_REF_NAME#v}"
           printf '%s' "$REGISTRY_TOKEN" | "$oras" login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          if "$oras" manifest fetch --descriptor "$PLUGIN_ARTIFACT:$version" > /dev/null 2>&1; then
+          if answer="$("$oras" manifest fetch --descriptor "$PLUGIN_ARTIFACT:$version" 2>&1)"; then
             echo "$PLUGIN_ARTIFACT:$version is already published; release a new patch version instead"
+            exit 1
+          elif ! grep -qiE 'not found|manifest unknown|name unknown' <<< "$answer"; then
+            echo "It cannot be told whether $PLUGIN_ARTIFACT:$version is already published: $answer"
             exit 1
           fi
           cd plugin
