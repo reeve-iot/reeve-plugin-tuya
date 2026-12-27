@@ -23,7 +23,6 @@ pub const MOST_STRANGERS: usize = 64;
 const VERSIONS_TO_TRY: [Version; 4] = [Version::V33, Version::V34, Version::V35, Version::V31];
 const PATIENCE_FOR_THE_STATE: Duration = Duration::from_secs(5);
 const PATIENCE_FOR_AN_ANSWER: Duration = Duration::from_secs(5);
-const PATIENCE_AFTER_AN_ANSWER: Duration = Duration::from_secs(2);
 const PATIENCE_TO_STOP: Duration = Duration::from_secs(1);
 const LONGEST_PAUSE_BETWEEN_QUESTIONS: Duration = Duration::from_secs(60);
 const PAUSE_AFTER_A_LOST_LINK: Duration = Duration::from_secs(1);
@@ -181,7 +180,6 @@ struct Live {
     is_steady: bool,
     socket: Option<TcpStream>,
     writer: Option<Writer>,
-    unanswered: usize,
     pending: Option<Pending>,
 }
 
@@ -201,6 +199,10 @@ enum Progress {
 }
 
 impl Pending {
+    fn is_answered_by(&self, message: &Message, version: Version) -> bool {
+        message.command == self.command && (version == Version::V35 || message.sequence == self.sequence)
+    }
+
     fn see(&mut self, points: &Fields) -> bool {
         self.seen.extend(points.clone());
         self.wanted.iter().all(|(point, wanted)| self.seen.get(point).is_some_and(|seen| is_same(seen, wanted)))
@@ -376,7 +378,6 @@ impl Inner {
         live.writer = None;
         live.socket = None;
         live.pending = None;
-        live.unanswered = 0;
         let short_pause = PAUSE_AFTER_A_LOST_LINK.min(self.poll_interval);
         if std::mem::take(&mut live.is_steady) {
             live.failures = 0;
@@ -478,7 +479,6 @@ impl Inner {
             let request = request::control(id, version, &wanted);
             let sequence = live.send(&request)?;
             let (sender, progress) = channel();
-            live.unanswered += 1;
             live.pending = Some(Pending {
                 sequence,
                 command: request.command,
@@ -489,19 +489,19 @@ impl Inner {
             });
             (progress, version)
         };
-        let mut patience = PATIENCE_FOR_AN_ANSWER;
+        let mut was_acknowledged = false;
         let unconfirmed = loop {
-            match progress.recv_timeout(patience) {
+            match progress.recv_timeout(PATIENCE_FOR_AN_ANSWER) {
                 Ok(Progress::Reported) => return Ok(()),
                 Ok(Progress::Refused(code)) => return Err(Error::Refused(code)),
-                Ok(Progress::Acknowledged) => patience = PATIENCE_AFTER_AN_ANSWER,
+                Ok(Progress::Acknowledged) => was_acknowledged = true,
                 Err(RecvTimeoutError::Disconnected) => break Error::Closed,
                 Err(RecvTimeoutError::Timeout) => {
                     let mut live = lock(&device.live);
                     live.pending = None;
                     match progress.try_recv() {
                         Ok(Progress::Reported) => return Ok(()),
-                        _ if patience == PATIENCE_AFTER_AN_ANSWER => return Err(Error::NotApplied),
+                        _ if was_acknowledged => return Err(Error::NotApplied),
                         _ => live.hang_up(),
                     }
                     break Error::Unconfirmed;
@@ -524,17 +524,13 @@ impl Live {
         if ![CONTROL, NEW_CONTROL].contains(&message.command) {
             return Ok(());
         }
-        let is_the_last_one = if version == Version::V35 {
-            self.unanswered = self.unanswered.saturating_sub(1);
-            self.unanswered == 0
-        } else {
-            self.pending.as_ref().is_some_and(|pending| pending.sequence == message.sequence)
+        let Some(pending) = self.pending.as_mut().filter(|pending| pending.is_answered_by(message, version)) else {
+            return Ok(());
         };
-        let Some(pending) = self.pending.as_mut().filter(|pending| pending.command == message.command) else { return Ok(()) };
-        if message.code != 0 && is_the_last_one {
+        if message.code != 0 {
             let _ = pending.progress.send(Progress::Refused(message.code));
             self.pending = None;
-        } else if message.code == 0 && !std::mem::replace(&mut pending.is_acknowledged, true) {
+        } else if !std::mem::replace(&mut pending.is_acknowledged, true) {
             let _ = pending.progress.send(Progress::Acknowledged);
             return self.ask_for_the_state(id);
         }

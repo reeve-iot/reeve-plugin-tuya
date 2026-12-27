@@ -33,9 +33,9 @@ announcements, one per UDP port. The plugin asks for announcements after 1, 2, 4
 
 Commands to one device wait in a line and are served in the order in which they came. A command whose caller has given up
 by the time its turn comes is not sent. A command succeeds only when the device reports the wanted
-values; the state in Reeve never comes from a command. After an acknowledgement the plugin asks for the state and waits 2
-seconds for the values. In version 3.5 an acknowledgement does not say which command it belongs to, so the plugin counts
-them.
+values; the state in Reeve never comes from a command. After an acknowledgement the plugin asks for the state and waits 5
+seconds for the values. In version 3.5 an acknowledgement does not say which command it belongs to, so a refusal that comes
+late or twice can fail the next command although the device carries it out. The state is right in that case too.
 
 ## Protocol
 
@@ -89,10 +89,10 @@ For a few plugs the Tuya cloud declares whole volts and watts for values that ar
 | The instance stops during a connection attempt | the attempt is left to end by itself after at most a second of waiting; it reports nothing any more |
 | A UDP port cannot be opened | tried again after 1 second, up to once a minute; Degraded when a device relies on it |
 | More than 64 devices without a key | the others are not listed |
-| A command is acknowledged but not carried out | it fails after 2 seconds; the state stays what the device reports |
+| A command is acknowledged but not carried out | it fails after 5 seconds; the state stays what the device reports |
 | A command is not answered within 5 seconds | it fails, and the connection is opened again, so that a late answer cannot confirm the next command |
 | A command fails | the caller gets the reason; the command is not repeated |
-| Reeve does not take a report | a line in the log, Degraded; the device is reported again with its next change or a resync |
+| Reeve does not take a report | a line in the log, Degraded until Reeve takes the next state or a resync |
 
 ## Rules for contributors
 

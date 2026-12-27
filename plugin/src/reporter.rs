@@ -33,7 +33,10 @@ impl Reporter {
         match event {
             Event::Reported { id, reading } => {
                 let refused = !self.deliver(&id, |reporter| reporter.report(&id, &reading));
-                self.update(&id, |device| device.report_refused = refused);
+                self.update(&id, |device| {
+                    device.report_refused = refused;
+                    device.availability_refused &= refused;
+                });
             }
             Event::Online { id } => {
                 self.update(&id, |device| device.offline = None);

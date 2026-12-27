@@ -111,7 +111,7 @@ impl Line<'_> {
 fn is_address(address: &str) -> bool {
     let (host, port) = address.split_once(':').map_or((address, None), |(host, port)| (host, Some(port)));
     let last = host.rsplit('.').next().unwrap_or(host);
-    let looks_like_a_number = last.starts_with("0x") || last.chars().all(|c| c.is_ascii_digit());
+    let looks_like_a_number = last.to_ascii_lowercase().starts_with("0x") || last.chars().all(|c| c.is_ascii_digit());
     let host_is_valid = if looks_like_a_number {
         host.parse::<Ipv4Addr>().is_ok_and(|ip| !ip.is_multicast() && !ip.is_broadcast() && !ip.is_unspecified())
     } else {
@@ -173,9 +173,19 @@ mod tests {
 
     #[test]
     fn refuses_an_address_no_device_can_have() {
-        for address in
-            ["0x7f.0.0.1", "0x7f000001", "224.0.0.1", "239.1.2.3", "255.255.255.255", "0.0.0.0", "-", "a..b", "-a.b", "127.1"]
-        {
+        for address in [
+            "0x7f.0.0.1",
+            "0x7f000001",
+            "0X7f000001",
+            "224.0.0.1",
+            "239.1.2.3",
+            "255.255.255.255",
+            "0.0.0.0",
+            "-",
+            "a..b",
+            "-a.b",
+            "127.1",
+        ] {
             let refusal = refusal(&format!("{ID}, , {address}"), &format!("{ID}, {KEY}"));
             assert!(refusal.contains(&format!("'{address}' is not an address")), "{refusal}");
         }

@@ -322,6 +322,21 @@ fn a_report_that_reeve_refuses_shows_in_the_health() {
 }
 
 #[test]
+fn a_refused_availability_is_settled_by_the_next_state_reeve_takes() {
+    let (id, simulator) = simulate(Model::Switch);
+    let harness = plugin();
+    harness.answer("device.availability", |_: Value| Err::<Value, _>(Error::new("no room")));
+    let instance = harness.create(configured(&id, &simulator, "switch"));
+    instance.start().unwrap();
+    wait_health(&instance, |status, message| status == "Degraded" && message.contains("Reeve did not take"));
+
+    simulator.set(1, json!(true));
+
+    wait_health(&instance, |status, _| status == "Healthy");
+    instance.stop().unwrap();
+}
+
+#[test]
 fn a_replica_without_the_connections_hands_commands_over_until_its_turn_comes() {
     let (id, simulator) = simulate(Model::Switch);
     let may = Arc::new(AtomicBool::new(false));

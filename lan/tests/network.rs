@@ -116,6 +116,14 @@ impl Drop for Listener {
     }
 }
 
+fn for_each_version(versions: &[&str], test: impl Fn(&str) + Sync) {
+    std::thread::scope(|threads| {
+        for version in versions {
+            threads.spawn(|| test(version));
+        }
+    });
+}
+
 fn turn(channel: u8, on: bool) -> Change {
     Change { channels: BTreeMap::from([(channel, on)]), ..Change::default() }
 }
@@ -249,7 +257,7 @@ fn a_command_that_the_device_refuses_or_ignores_fails() {
 
 #[test]
 fn a_command_that_is_acknowledged_but_not_carried_out_changes_nothing() {
-    for version in VERSIONS {
+    for_each_version(&VERSIONS, |version| {
         let options = Options { habit: Habit::AcknowledgesOnly, ..device(Model::Switch, version) };
         let simulator = Simulator::start(options.clone()).unwrap();
         let listener = Listener::start(known(&options, &simulator, Some(Kind::Switch)));
@@ -258,12 +266,12 @@ fn a_command_that_is_acknowledged_but_not_carried_out_changes_nothing() {
         assert_eq!(listener.change(&options, turn(0, true)), Err(Error::NotApplied), "{version}");
         assert_eq!(listener.change(&options, turn(0, false)), Ok(()), "{version}");
         listener.expect_no_other_reading();
-    }
+    });
 }
 
 #[test]
 fn a_brightness_that_the_device_limits_is_reported_as_the_device_has_it() {
-    for version in VERSIONS {
+    for_each_version(&VERSIONS, |version| {
         let options = Options { habit: Habit::LimitsBrightness, ..device(Model::Bulb, version) };
         let simulator = Simulator::start(options.clone()).unwrap();
         let listener = Listener::start(known(&options, &simulator, None));
@@ -273,12 +281,12 @@ fn a_brightness_that_the_device_limits_is_reported_as_the_device_has_it() {
         assert_eq!(listener.change(&options, half), Err(Error::NotApplied), "{version}");
         listener.light(|light| light.brightness == Some(9));
         listener.expect_no_other_reading();
-    }
+    });
 }
 
 #[test]
 fn a_late_and_repeated_acknowledgement_does_not_confirm_the_next_command() {
-    for version in ["3.3", "3.4", "3.5"] {
+    for_each_version(&["3.3", "3.4", "3.5"], |version| {
         let options = Options { habit: Habit::AcknowledgesLate, ..device(Model::Switch, version) };
         let simulator = Simulator::start(options.clone()).unwrap();
         let listener = Listener::start(known(&options, &simulator, Some(Kind::Switch)));
@@ -290,7 +298,7 @@ fn a_late_and_repeated_acknowledgement_does_not_confirm_the_next_command() {
         assert!(matches!(refused, Error::Refused(1) | Error::NotApplied), "{version}: {refused:?}");
         assert_eq!(simulator.point(1), true);
         listener.expect_no_other_reading();
-    }
+    });
 }
 
 #[test]

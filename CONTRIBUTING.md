@@ -99,6 +99,11 @@ checks its public half. It then pushes the plugin to `ghcr.io/reeve-iot/reeve-pl
 GitHub Release with that version's `CHANGELOG.md` section as its notes. A version that is already on ghcr is not
 pushed again, so do not move a published tag; to correct a bad release, publish the next version.
 
+The first release may stop at the check whether the version is already published: ghcr can answer `denied` instead of `not
+found` for a package that does not exist yet, and the workflow does not go on when it cannot tell. The owner then makes sure
+that the package really does not exist, creates it once by pushing any artifact to it by hand under another tag, such as
+`setup`, gives this repository write access in the settings of the package, and runs the job again.
+
 After the first release a maintainer makes the package public in the organisation's package settings and runs the last
 job again.
 
