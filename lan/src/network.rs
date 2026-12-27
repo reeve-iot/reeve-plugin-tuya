@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::convert::Infallible;
 use std::io;
 use std::net::{Shutdown, TcpStream};
-use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -133,7 +133,7 @@ impl Network {
         *lock(&self.inner.stopped) = true;
         self.inner.stopping.notify_all();
         for device in self.inner.devices.values() {
-            lock(&device.live).hang_up();
+            lock(&device.live).hang_up_for(Error::Stopped);
         }
         let running = lock(&self.inner.running);
         drop(self.inner.ended.wait_timeout_while(running, PATIENCE_TO_STOP, |running| *running > 0));
@@ -197,6 +197,7 @@ enum Progress {
     Acknowledged,
     Reported,
     Refused(u32),
+    Lost(Error),
 }
 
 impl Pending {
@@ -318,13 +319,7 @@ impl Inner {
         loop {
             let mut knows_the_state = false;
             let Err(reason) = self.converse(device, &mut knows_the_state);
-            let closed_for = lock(&device.live).closed_for.take();
-            let reason = if reason == Error::Closed { closed_for.unwrap_or(reason) } else { reason };
-            let reason = if reason == Error::Closed && !knows_the_state { Error::NotAccepted } else { reason };
-            if knows_the_state {
-                self.emit(Event::Lost { id: device.known.id.clone(), reason: reason.clone() });
-            }
-            if self.is_stopped() || self.stops_within(self.part(device, reason)) {
+            if self.is_stopped() || self.stops_within(self.part(device, reason, knows_the_state)) {
                 return;
             }
         }
@@ -376,11 +371,17 @@ impl Inner {
         }
     }
 
-    fn part(&self, device: &Device, reason: Error) -> Duration {
+    fn part(&self, device: &Device, reason: Error, knows_the_state: bool) -> Duration {
         let mut live = lock(&device.live);
         live.writer = None;
         live.socket = None;
-        live.pending = None;
+        let closed_for = live.closed_for.take();
+        let reason = if reason == Error::Closed { closed_for.unwrap_or(reason) } else { reason };
+        let reason = if reason == Error::Closed && !knows_the_state { Error::NotAccepted } else { reason };
+        live.fail_the_command(&reason);
+        if knows_the_state {
+            self.emit(Event::Lost { id: device.known.id.clone(), reason: reason.clone() });
+        }
         let short_pause = PAUSE_AFTER_A_LOST_LINK.min(self.poll_interval);
         if std::mem::take(&mut live.is_steady) {
             live.failures = 0;
@@ -474,6 +475,9 @@ impl Inner {
         }
         let (progress, version) = {
             let mut live = lock(&device.live);
+            if self.is_stopped() {
+                return Err(Error::Stopped);
+            }
             if let (None, Presence::Offline(reason)) = (&live.writer, &live.presence) {
                 return Err(reason.clone());
             }
@@ -493,25 +497,27 @@ impl Inner {
             (progress, version)
         };
         let mut was_acknowledged = false;
-        let unconfirmed = loop {
-            match progress.recv_timeout(PATIENCE_FOR_AN_ANSWER) {
-                Ok(Progress::Reported) => return Ok(()),
-                Ok(Progress::Refused(code)) => return Err(Error::Refused(code)),
-                Ok(Progress::Acknowledged) => was_acknowledged = true,
-                Err(RecvTimeoutError::Disconnected) => break Error::Closed,
-                Err(RecvTimeoutError::Timeout) => {
-                    let mut live = lock(&device.live);
+        let reason = loop {
+            let step = progress.recv_timeout(PATIENCE_FOR_AN_ANSWER).or_else(|_| {
+                let mut live = lock(&device.live);
+                progress.try_recv().inspect_err(|_| {
                     live.pending = None;
-                    match progress.try_recv() {
-                        Ok(Progress::Reported) => return Ok(()),
-                        _ if was_acknowledged => return Err(Error::NotApplied),
-                        _ => live.hang_up_for(Error::Unanswered),
+                    if !was_acknowledged {
+                        live.hang_up_for(Error::Unanswered);
                     }
-                    break Error::Unconfirmed;
-                }
+                })
+            });
+            match step {
+                Ok(Progress::Reported) => return Ok(()),
+                Ok(Progress::Acknowledged) => was_acknowledged = true,
+                Ok(Progress::Refused(code)) => return Err(Error::Refused(code)),
+                Ok(Progress::Lost(reason)) => break reason,
+                Err(_) if was_acknowledged => return Err(Error::NotApplied),
+                Err(_) => break Error::Unconfirmed,
             }
         };
-        Err(if version == Version::V31 { Error::KeyDoubtful } else { unconfirmed })
+        let may_be_the_key = version == Version::V31 && matches!(reason, Error::Closed | Error::Unconfirmed);
+        Err(if may_be_the_key { Error::KeyDoubtful } else { reason })
     }
 }
 
@@ -541,14 +547,16 @@ impl Live {
     }
 
     fn hang_up_for(&mut self, reason: Error) {
-        self.closed_for = Some(reason);
-        self.hang_up();
-    }
-
-    fn hang_up(&mut self) {
-        self.pending = None;
+        self.fail_the_command(&reason);
         if let Some(socket) = &self.socket {
             let _ = socket.shutdown(Shutdown::Both);
+            self.closed_for = Some(reason);
+        }
+    }
+
+    fn fail_the_command(&mut self, reason: &Error) {
+        if let Some(pending) = self.pending.take() {
+            let _ = pending.progress.send(Progress::Lost(reason.clone()));
         }
     }
 
@@ -561,6 +569,9 @@ impl Live {
     }
 
     fn send(&mut self, request: &Request) -> Result<u32, Error> {
+        if let Some(reason) = &self.closed_for {
+            return Err(reason.clone());
+        }
         let sent = self.writer.as_mut().ok_or(Error::NotConnected)?.send(request);
         if let Err(reason @ Error::Silent) = &sent {
             self.closed_for = Some(reason.clone());
@@ -589,4 +600,32 @@ fn points_of(text: &[u8]) -> Option<Fields> {
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_on_a_connection_that_the_plugin_closed_names_its_reason() {
+        let device = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = Link::open(&device.local_addr().unwrap().to_string()).unwrap();
+        let socket = stream.try_clone().ok();
+        let link = Link::start(stream, Version::V33, Key([0; 16]), Instant::now()).unwrap();
+        let mut live = Live { socket, writer: link.writer().ok(), ..Live::default() };
+        assert!(live.send(&request::heartbeat("lamp")).is_ok());
+
+        live.hang_up_for(Error::Unanswered);
+
+        assert_eq!(live.send(&request::heartbeat("lamp")), Err(Error::Unanswered));
+    }
+
+    #[test]
+    fn a_reason_to_hang_up_does_not_outlive_the_connection_it_was_meant_for() {
+        let mut live = Live::default();
+
+        live.hang_up_for(Error::Unanswered);
+
+        assert_eq!(live.closed_for, None);
+    }
 }
