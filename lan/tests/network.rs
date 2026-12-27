@@ -1,0 +1,339 @@
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tuya_lan::{Change, Error, Event, Key, Kind, KnownDevice, Light, Meter, Network, Reading, Settings, Tone};
+use tuya_simulator::{Habit, Model, Options, Simulator};
+
+const KEY: &str = "k'3y,<w>i|t}h$;+";
+const PATIENCE: Duration = Duration::from_secs(20);
+const VERSIONS: [&str; 4] = ["3.1", "3.3", "3.4", "3.5"];
+
+fn device(model: Model, version: &str) -> Options {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let number = std::process::id() * 100 + NEXT.fetch_add(1, Ordering::Relaxed);
+    Options {
+        model,
+        id: format!("bf00000000lan{number:09}"),
+        key: KEY.into(),
+        version: version.into(),
+        port: 0,
+        broadcasts: false,
+        habit: Habit::Usual,
+    }
+}
+
+fn known(options: &Options, simulator: &Simulator, kind: Option<Kind>) -> KnownDevice {
+    KnownDevice { id: options.id.clone(), key: Key::parse(KEY).unwrap(), address: Some(simulator.address()), kind }
+}
+
+fn found(options: &Options, simulator: &Simulator) -> Settings {
+    let device = KnownDevice { address: None, ..known(options, simulator, Some(Kind::Switch)) };
+    Settings { devices: vec![device], poll_interval: Duration::from_millis(100), broadcasts: true, port: simulator.port() }
+}
+
+struct Listener {
+    network: Network,
+    events: Mutex<Receiver<Event>>,
+}
+
+impl Listener {
+    fn start(device: KnownDevice) -> Listener {
+        Listener::with(Settings {
+            devices: vec![device],
+            poll_interval: Duration::from_millis(100),
+            broadcasts: false,
+            port: 6668,
+        })
+    }
+
+    fn with(settings: Settings) -> Listener {
+        let (sender, events) = channel();
+        let network = Network::start(settings, move |event| drop(sender.send(event))).unwrap();
+        Listener { network, events: Mutex::new(events) }
+    }
+
+    fn wait<T>(&self, what: &str, mut wanted: impl FnMut(Event) -> Option<T>) -> T {
+        let events = self.events.lock().unwrap();
+        loop {
+            let event = events.recv_timeout(PATIENCE).unwrap_or_else(|_| panic!("no event: {what}"));
+            if let Some(found) = wanted(event) {
+                return found;
+            }
+        }
+    }
+
+    fn reading(&self, fits: impl Fn(&Reading) -> bool) -> Reading {
+        self.wait("a report", |event| match event {
+            Event::Reported { reading, .. } if fits(&reading) => Some(reading),
+            _ => None,
+        })
+    }
+
+    fn channels(&self, wanted: &[(u8, bool)]) {
+        let wanted = BTreeMap::from_iter(wanted.iter().copied());
+        self.reading(|reading| matches!(reading, Reading::Relays { channels, .. } if *channels == wanted));
+    }
+
+    fn light(&self, fits: impl Fn(&Light) -> bool) -> Light {
+        match self.reading(|reading| matches!(reading, Reading::Light(light) if fits(light))) {
+            Reading::Light(light) => light,
+            Reading::Relays { .. } => unreachable!(),
+        }
+    }
+
+    fn offline(&self) -> Error {
+        self.wait("an offline device", |event| match event {
+            Event::Offline { reason, .. } => Some(reason),
+            _ => None,
+        })
+    }
+
+    fn change(&self, options: &Options, change: Change) -> Result<(), Error> {
+        self.network.change(&options.id, &change, || false)
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        self.network.stop();
+    }
+}
+
+fn turn(channel: u8, on: bool) -> Change {
+    Change { channels: BTreeMap::from([(channel, on)]), ..Change::default() }
+}
+
+#[test]
+fn a_switch_of_every_version_is_found_out_read_and_switched() {
+    for version in VERSIONS {
+        let options = device(Model::Switch, version);
+        let simulator = Simulator::start(options.clone()).unwrap();
+        let listener = Listener::start(known(&options, &simulator, Some(Kind::Switch)));
+
+        listener.channels(&[(0, false)]);
+        listener.change(&options, turn(0, true)).unwrap();
+        assert_eq!(simulator.point(1), true, "{version}");
+        listener.channels(&[(0, true)]);
+
+        simulator.set(1, json!(false));
+        listener.channels(&[(0, false)]);
+    }
+}
+
+#[test]
+fn a_strip_switches_only_the_named_channel() {
+    let options = device(Model::Strip, "3.3");
+    let simulator = Simulator::start(options.clone()).unwrap();
+    let listener = Listener::start(known(&options, &simulator, Some(Kind::Switch)));
+    listener.channels(&[(0, false), (1, false), (2, false), (6, false)]);
+
+    listener.change(&options, turn(6, true)).unwrap();
+
+    listener.channels(&[(0, false), (1, false), (2, false), (6, true)]);
+    assert_eq!(simulator.received()[0].points, BTreeMap::from([(7, json!(true))]));
+    assert_eq!(listener.change(&options, turn(4, true)), Err(Error::ChannelUnknown(4)));
+}
+
+#[test]
+fn a_plug_measures_and_is_asked_for_fresh_values() {
+    let options = device(Model::Plug, "3.4");
+    let simulator = Simulator::start(options.clone()).unwrap();
+    let listener = Listener::start(known(&options, &simulator, None));
+
+    let first = listener.reading(|_| true);
+    let meter = Some(Meter { power: 54.2, voltage: 224.0, current: 0.304 });
+    assert_eq!(first, Reading::Relays { channels: BTreeMap::from([(0, false)]), meter });
+
+    simulator.set_silently(19, json!(5935));
+    listener.reading(|reading| matches!(reading, Reading::Relays { meter: Some(meter), .. } if meter.power == 593.5));
+}
+
+#[test]
+fn a_light_takes_brightness_temperature_and_colour() {
+    for version in VERSIONS {
+        for (model, points) in [(Model::Bulb, [20, 21, 22, 23, 24]), (Model::OldBulb, [1, 2, 3, 4, 5])] {
+            let [switch, mode, white, warmth, colour] = points;
+            let options = device(model, version);
+            let simulator = Simulator::start(options.clone()).unwrap();
+            let listener = Listener::start(known(&options, &simulator, None));
+            let light = listener.light(|_| true);
+            assert!(!light.on && light.dims && light.tunes && light.colours);
+
+            listener
+                .change(&options, Change { on: Some(true), brightness: Some(40), kelvin: Some(6500), ..Change::default() })
+                .unwrap();
+            assert_eq!(simulator.point(switch), true);
+            assert_eq!(simulator.point(white), if model == Model::Bulb { 406 } else { 117 });
+            assert_eq!(simulator.point(warmth), if model == Model::Bulb { 1000 } else { 255 });
+            listener.light(|light| light.brightness == Some(40) && light.tone == Tone::White { kelvin: Some(6500) });
+
+            listener.change(&options, Change { colour: Some((240.0, 100.0)), ..Change::default() }).unwrap();
+            assert_eq!(simulator.point(mode), "colour");
+            assert_eq!(simulator.point(colour), if model == Model::Bulb { "00f003e80190" } else { "00006600f0ff66" });
+            let blue = Tone::Colour { hue: 240.0, saturation: 100.0 };
+            listener.light(|light| light.brightness == Some(40) && light.tone == blue);
+
+            simulator.set(mode, json!("scene"));
+            listener.light(|light| light.tone == Tone::Effect && light.brightness.is_none());
+        }
+    }
+}
+
+#[test]
+fn a_device_that_does_not_say_what_it_is_waits_for_the_type() {
+    let options = device(Model::Dimmer, "3.3");
+    let simulator = Simulator::start(options.clone()).unwrap();
+    let listener = Listener::start(known(&options, &simulator, None));
+
+    let problem = listener.wait("a problem", |event| match event {
+        Event::Problem { reason, .. } => Some(reason),
+        _ => None,
+    });
+    assert_eq!(problem, Error::KindUnknown("1, 2, 3, 4".into()));
+    drop(listener);
+
+    let listener = Listener::start(known(&options, &simulator, Some(Kind::Light)));
+    assert_eq!(listener.light(|_| true).brightness, Some(50));
+}
+
+#[test]
+fn a_device_that_answers_only_named_data_points_is_asked_for_them() {
+    for version in ["3.3", "3.4"] {
+        let options = Options { habit: Habit::WantsNumbers, ..device(Model::Bulb, version) };
+        let simulator = Simulator::start(options.clone()).unwrap();
+        let listener = Listener::start(known(&options, &simulator, None));
+
+        assert!(listener.light(|_| true).colours);
+    }
+}
+
+#[test]
+fn a_command_is_confirmed_by_the_report_when_the_device_sends_no_answer() {
+    let options = Options { habit: Habit::ReportsWithoutAnswering, ..device(Model::Switch, "3.3") };
+    let simulator = Simulator::start(options.clone()).unwrap();
+    let listener = Listener::start(known(&options, &simulator, Some(Kind::Switch)));
+    listener.channels(&[(0, false)]);
+
+    assert_eq!(listener.change(&options, turn(0, true)), Ok(()));
+}
+
+#[test]
+fn a_command_that_the_device_refuses_or_ignores_fails() {
+    for (habit, reason) in [(Habit::RefusesCommands, Error::Refused(1)), (Habit::IgnoresCommands, Error::Unconfirmed)] {
+        let options = Options { habit, ..device(Model::Switch, "3.5") };
+        let simulator = Simulator::start(options.clone()).unwrap();
+        let listener = Listener::start(known(&options, &simulator, Some(Kind::Switch)));
+        listener.channels(&[(0, false)]);
+
+        assert_eq!(listener.change(&options, turn(0, true)), Err(reason));
+        assert_eq!(simulator.point(1), false);
+    }
+}
+
+#[test]
+fn a_lost_connection_fails_the_command_and_is_opened_again() {
+    let options = device(Model::Switch, "3.4");
+    let simulator = Simulator::start(options.clone()).unwrap();
+    let listener = Listener::start(known(&options, &simulator, Some(Kind::Switch)));
+    listener.channels(&[(0, false)]);
+
+    simulator.hold_answers();
+    std::thread::scope(|threads| {
+        let command = threads.spawn(|| listener.change(&options, turn(0, true)));
+        simulator.wait_for(PATIENCE, |_| true).unwrap();
+        simulator.hang_up();
+        assert_eq!(command.join().unwrap(), Err(Error::Closed));
+        simulator.release_answers();
+    });
+
+    simulator.set(1, json!(true));
+    listener.channels(&[(0, true)]);
+}
+
+#[test]
+fn a_key_that_changed_is_named_and_the_device_is_offline() {
+    for version in ["3.4", "3.5"] {
+        let options = device(Model::Switch, version);
+        let simulator = Simulator::start(options.clone()).unwrap();
+        let listener = Listener::start(known(&options, &simulator, Some(Kind::Switch)));
+        listener.channels(&[(0, false)]);
+
+        simulator.pair_again("another-key-0001");
+
+        assert_eq!(listener.offline(), Error::NotAccepted, "{version}");
+        assert_eq!(listener.change(&options, turn(0, true)), Err(Error::NotAccepted));
+    }
+}
+
+#[test]
+fn a_device_that_hides_its_state_is_offline_with_the_reason() {
+    let options = Options { habit: Habit::HidesItsState, broadcasts: true, ..device(Model::Switch, "3.3") };
+    let simulator = Simulator::start(options.clone()).unwrap();
+    let listener = Listener::with(found(&options, &simulator));
+
+    assert_eq!(listener.offline(), Error::NoState);
+    assert_eq!(listener.network.devices_without_state(), [options.id]);
+}
+
+#[test]
+fn a_device_held_by_another_program_is_offline_until_it_is_free() {
+    let options = device(Model::Switch, "3.3");
+    let simulator = Simulator::start(options.clone()).unwrap();
+    let other = Listener::start(known(&options, &simulator, Some(Kind::Switch)));
+    other.channels(&[(0, false)]);
+
+    let listener = Listener::start(known(&options, &simulator, Some(Kind::Switch)));
+    assert_eq!(listener.offline(), Error::NotAccepted);
+
+    drop(other);
+    listener.channels(&[(0, false)]);
+}
+
+#[test]
+fn a_device_is_found_by_its_announcement_and_a_stranger_is_named_once() {
+    for version in VERSIONS {
+        let options = Options { broadcasts: true, ..device(Model::Switch, version) };
+        let stranger = Options { broadcasts: true, ..device(Model::Switch, version) };
+        let simulator = Simulator::start(options.clone()).unwrap();
+        let _stranger = Simulator::start(stranger.clone()).unwrap();
+        let listener = Listener::with(found(&options, &simulator));
+
+        let (mut read, mut met) = (0, 0);
+        listener.wait("a found device and a stranger", |event| {
+            match event {
+                Event::Reported { .. } => read += 1,
+                Event::Stranger { id } if id == stranger.id => met += 1,
+                Event::Stranger { id } => assert_ne!(id, options.id),
+                _ => {}
+            }
+            (read > 0 && met > 0).then_some(())
+        });
+        assert_eq!(met, 1, "{version}");
+        assert_eq!(listener.network.deaf(), None);
+    }
+}
+
+#[test]
+fn a_device_of_an_unsupported_version_is_offline_with_the_reason() {
+    let options = Options { broadcasts: true, ..device(Model::Switch, "3.2") };
+    let simulator = Simulator::start(options.clone()).unwrap();
+
+    assert_eq!(Listener::with(found(&options, &simulator)).offline(), Error::UnsupportedVersion("3.2".into()));
+}
+
+#[test]
+fn a_command_whose_caller_gave_up_is_not_sent() {
+    let options = device(Model::Switch, "3.3");
+    let simulator = Simulator::start(options.clone()).unwrap();
+    let listener = Listener::start(known(&options, &simulator, Some(Kind::Switch)));
+    listener.channels(&[(0, false)]);
+
+    assert_eq!(listener.network.change(&options.id, &turn(0, true), || true), Err(Error::GivenUp));
+    assert_eq!(listener.network.change("bf000000000000000000", &turn(0, true), || false), Err(Error::UnknownDevice));
+    assert_eq!(simulator.received(), []);
+    assert_eq!(simulator.point(1), Value::Bool(false));
+}

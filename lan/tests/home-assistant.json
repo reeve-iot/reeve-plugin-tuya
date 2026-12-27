@@ -1,0 +1,42 @@
+{
+  "lights": [
+    {"product": "c3nsqogqovapdpfj", "points": {"20": true, "21": "scene", "24": "000003e803e8"}, "mode": "hs", "brightness": 255, "kelvin": null, "colour": [0.0, 100.0]},
+    {"product": "djnozmdyqyriow8z", "points": {"20": true, "21": "white", "22": 280, "23": 0, "24": "003803e803e8"}, "mode": "color_temp", "brightness": 70, "kelvin": 2000, "colour": null},
+    {"product": "hp6orhaqm6as3jnv", "points": {"1": true, "2": "colour", "3": 96, "4": 223, "5": "000000001bff34"}, "mode": "hs", "brightness": 51, "kelvin": null, "colour": [26.072, 100.0]},
+    {"product": "idnfq7xbx8qewyoa", "points": {"20": true, "21": "scene", "22": 1000, "23": 1000, "24": "000603d203e8"}, "mode": "hs", "brightness": 255, "kelvin": null, "colour": [6.0, 97.8]},
+    {"product": "ilddqqih3tucdk68", "points": {"1": true, "3": 255, "4": 158}, "mode": "color_temp", "brightness": 255, "kelvin": 3502, "colour": null},
+    {"product": "mki13ie507rlry4r", "points": {"20": true, "21": "white", "22": 546, "24": "00f3035c021d"}, "mode": "white", "brightness": 138, "kelvin": null, "colour": null},
+    {"product": "riwp3k79", "points": {"20": true, "21": "white", "22": 1000, "23": 0, "24": "001b03e803e8"}, "mode": "color_temp", "brightness": 255, "kelvin": 2000, "colour": null},
+    {"product": "xdvitmhhmgefaeuq", "points": {"20": true, "21": "white", "22": 1000, "23": 0, "24": "000003e803e8"}, "mode": "color_temp", "brightness": 255, "kelvin": 2000, "colour": null},
+    {"product": "xokdfs6kh5ednakk", "points": {"20": true, "21": "white", "22": 1000, "23": 0}, "mode": "color_temp", "brightness": 255, "kelvin": 2000, "colour": null}
+  ],
+  "meters": [
+    {"product": "0fHWRe8ULjtmnBNd", "points": {"1": false, "18": 18, "19": 21, "20": 2351}, "current": 0.018, "power": 2.1, "voltage": 235.1},
+    {"product": "37mnhia3pojleqfh", "points": {"1": true, "18": 135, "19": 313, "20": 2357}, "current": 0.135, "power": 313.0, "voltage": 2357.0},
+    {"product": "39sy2g68gsjwo2xv", "points": {"1": true, "18": 228, "19": 61, "20": 2321}, "current": 0.228, "power": 6.1, "voltage": 232.1},
+    {"product": "4mbgrfotyNzMxDAv", "points": {"1": true, "18": 273, "19": 243, "20": 1204}, "current": 0.273, "power": 243.0, "voltage": 1204.0},
+    {"product": "6fa7odsufen374x2", "points": {"1": true, "18": 253, "19": 389, "20": 2396}, "current": 0.253, "power": 38.9, "voltage": 239.6},
+    {"product": "9ivirni8wemum6cw", "points": {"1": true, "18": 0, "19": 0, "20": 2407}, "current": 0.0, "power": 0.0, "voltage": 240.7},
+    {"product": "EYfNTuTPZln9e4cn", "points": {"1": false, "18": 862, "19": 1988, "20": 2393}, "current": 0.862, "power": 1988.0, "voltage": 2393.0},
+    {"product": "fencxse0bnut96ig", "points": {"1": true, "18": 5404, "19": 12018, "20": 2381}, "current": 5.404, "power": 1201.8, "voltage": 238.1},
+    {"product": "gbtxrqfy9xcsakyp", "points": {"1": false, "18": 0, "19": 0, "20": 2319}, "current": 0.0, "power": 0.0, "voltage": 231.9},
+    {"product": "gjnozsaz", "points": {"1": true, "18": 33, "19": 30, "20": 2440}, "current": 0.033, "power": 3.0, "voltage": 244.0},
+    {"product": "guitoc9iylae4axs", "points": {"1": true, "18": 304, "19": 54, "20": 2240}, "current": 0.304, "power": 5.4, "voltage": 224.0},
+    {"product": "hj0a5c7ckzzexu8l", "points": {"1": true, "18": 2754, "19": 5935, "20": 2224}, "current": 2.754, "power": 593.5, "voltage": 222.4},
+    {"product": "ik9sbig3mthx9hjz", "points": {"1": true, "18": 0, "19": 0, "20": 2299}, "current": 0.0, "power": 0.0, "voltage": 229.9},
+    {"product": "ipabufmlmodje1ws", "points": {"1": true, "18": 435, "19": 1642, "20": 2246}, "current": 0.435, "power": 1642.0, "voltage": 224.6},
+    {"product": "jti3ce2hzvsposgj", "points": {"1": true, "18": 3156, "19": 3694, "20": 1211}, "current": 3.156, "power": 369.4, "voltage": 121.1},
+    {"product": "mQUhiTg9kwydBFBd", "points": {"1": false, "18": 1, "19": 10455, "20": 2381}, "current": 0.001, "power": 10455.0, "voltage": 2381.0},
+    {"product": "nkb0fmtlfyqosnvk", "points": {"1": true, "18": 783, "19": 411, "20": 2454}, "current": 0.783, "power": 41.1, "voltage": 245.4},
+    {"product": "qm0iq4nqnrlzh4qc", "points": {"1": true, "18": 0, "19": 0, "20": 2334}, "current": 0.0, "power": 0.0, "voltage": 233.4},
+    {"product": "qxJSyTLEtX5WrzA9", "points": {"1": false, "18": 81, "19": 83, "20": 2352}, "current": 0.081, "power": 83.0, "voltage": 2352.0},
+    {"product": "vrbpx6h7fsi5mujb", "points": {"1": false, "18": 0, "19": 0, "20": 0}, "current": 0.0, "power": 0.0, "voltage": 0.0},
+    {"product": "vxqn72kwtosoy4d3", "points": {"1": true, "18": 0, "19": 0, "20": 2350}, "current": 0.0, "power": 0.0, "voltage": 235.0},
+    {"product": "w0qqde0g", "points": {"1": true, "18": 0, "19": 0, "20": 2440}, "current": 0.0, "power": 0.0, "voltage": 244.0},
+    {"product": "wrz6vzch8htux2zp", "points": {"1": true, "18": 91, "19": 100, "20": 2377}, "current": 0.091, "power": 10.0, "voltage": 237.7},
+    {"product": "z6pht25s3p0gs26q", "points": {"1": true, "2": false, "18": 5466, "19": 11374, "20": 2396}, "current": 5.466, "power": 11374.0, "voltage": 239.6},
+    {"product": "tsbguim4trl6fa7g", "points": {"1": false, "2": true, "3": false, "7": false, "18": 0, "19": 0, "20": 0}, "current": 0.0, "power": 0.0, "voltage": 0.0},
+    {"product": "yku9wsimasckdt15", "points": {"1": true, "2": true, "18": 0, "19": 0, "20": 2471}, "current": 0.0, "power": 0.0, "voltage": 247.1},
+    {"product": "au6dqazvkxqnpaak", "points": {"1": true, "18": 258, "19": 143, "20": 2286}, "current": 0.258, "power": 14.3, "voltage": 228.6}
+  ]
+}

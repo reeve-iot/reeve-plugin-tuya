@@ -1,0 +1,49 @@
+{
+  "pluginTypeId": "tuya",
+  "displayName": "Tuya",
+  "description": "Control Tuya Wi-Fi plugs, switches and lights directly over your home network, without the cloud.",
+  "version": "REPLACED_BY_CI",
+  "executable": "tuya",
+  "capabilities": [ "input" ],
+  "minSdkVersion": "1.14.1",
+  "permissions": [],
+  "declared": {
+    "schemaVersion": 1,
+    "factory": {
+      "displayName": "Tuya",
+      "description": "Controls Tuya Wi-Fi plugs, switches and lights over the local network with the local key of each device.",
+      "category": "Input",
+      "configurationSchema": [
+        {
+          "name": "devices",
+          "label": "Devices",
+          "type": "LargeText",
+          "required": false,
+          "sensitive": false,
+          "defaultValue": null,
+          "description": "One device per line: id, name, address, type. Only the id is required, and the parts are separated by commas. The type is switch or light; set it when the health asks for it. Set the address when announcements of the devices do not reach Reeve. Every device here needs a line in Device keys. Example: bf0123456789abcdefghij, Desk lamp, 192.0.2.20, light",
+          "options": null
+        },
+        {
+          "name": "deviceKeys",
+          "label": "Device keys",
+          "type": "LargeText",
+          "required": false,
+          "sensitive": true,
+          "defaultValue": null,
+          "description": "One key per line: id, key. The local key has 16 characters and changes when the device is paired again. A change replaces the whole list, so enter the keys of all devices.",
+          "options": null
+        }
+      ],
+      "discoveryMatchers": [],
+      "requestedPermissions": [],
+      "requestedDeviceTypes": [],
+      "requestedHosts": [],
+      "supportsConfigFlow": false
+    },
+    "parts": {
+      "blocks": [],
+      "alertSubscribers": []
+    }
+  }
+}
