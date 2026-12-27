@@ -1,0 +1,11 @@
+target/
+build/
+pack-out/
+lcov.info
+
+.vs/
+.idea/
+*.swp
+.DS_Store
+
+.claude/
