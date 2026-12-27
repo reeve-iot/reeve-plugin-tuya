@@ -24,23 +24,13 @@ The plugin recognises a device by the data points it reports, not by its model.
 
 The versions 3.1, 3.3, 3.4 and 3.5 of the protocol are supported.
 
-Not supported:
-
-- Covers, thermostats, fans, heaters, humidifiers, sensors, cameras and everything else. A ceiling fan with a light
-  appears as its light only.
-- Devices with battery: they sleep and take no local connection.
-- Zigbee and Bluetooth devices, also behind a Tuya gateway.
-- Circuit breakers that switch with data point 16, and devices with version 3.2 of the protocol.
-- Scenes, music mode, timers, and the energy counter: plugs report it in steps and not as a total.
-
-Many devices accept only **one local connection** at a time. Such a device cannot be used by Reeve and by another local
-program, such as Home Assistant with LocalTuya, at the same time.
-
 ## Requirements
 
 - A Reeve host with Reeve SDK 1.16.0 support, on x86-64 or arm64.
 - The devices and Reeve on the same network. When broadcasts do not reach Reeve, as behind a VLAN or in Kubernetes, the
   plugin needs the address of each device.
+- Reeve as the only program that controls the device locally. Turn off other local integrations of the device, such as
+  LocalTuya. The device stays in its app; close the app when the device does not answer Reeve.
 - The device id and the local key of each device.
 
 ## Installation
@@ -66,7 +56,7 @@ on the same network finds once it has that key.
 ## Documentation
 
 - [Operations](docs/operations/README.md): local keys, configuration, networks without broadcasts, health, upgrades.
-- [FAQ](docs/faq.md): known problems and common questions.
+- [FAQ](docs/faq.md): solving problems and common questions.
 - [Architecture](docs/architecture/README.md): how the plugin and the protocol work.
 - [Contributing](CONTRIBUTING.md): building, testing and releasing.
 

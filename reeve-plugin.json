@@ -21,7 +21,7 @@
           "required": false,
           "sensitive": false,
           "defaultValue": null,
-          "description": "One device per line: id, name, address, type. Only the id is required, and the parts are separated by commas. The type is switch or light; set it when the health asks for it. Set the address when announcements of the devices do not reach Reeve. Every device here needs a line in Device keys. Example: bf0123456789abcdefghij, Desk lamp, 192.0.2.20, light",
+          "description": "One device per line: id, name, address, type. Only the id is required, and the parts are separated by commas. The type is switch or light; set it when the health asks for it. For a light with a wrong brightness, write light 255 or light 1000, the highest brightness the device reports. Set the address when announcements of the devices do not reach Reeve. Every device here needs a line in Device keys. Example: bf0123456789abcdefghij, Desk lamp, 192.0.2.20, light",
           "options": null
         },
         {

@@ -13,6 +13,7 @@ use crate::discovery::{Discovery, PORTS};
 use crate::frame::{CONTROL, Message, NEW_CONTROL, NEW_QUERY, QUERY, Version};
 use crate::key::Key;
 use crate::link::{Link, Writer};
+use crate::lookup::Lookup;
 use crate::request::{self, Request};
 use crate::state::{Change, Kind, Reading, State};
 use crate::turns::Turns;
@@ -316,21 +317,22 @@ impl Inner {
     }
 
     fn stay_connected(&self, device: &Device) {
+        let mut lookup = Lookup::default();
         loop {
             let mut knows_the_state = false;
-            let Err(reason) = self.converse(device, &mut knows_the_state);
+            let Err(reason) = self.converse(device, &mut lookup, &mut knows_the_state);
             if self.is_stopped() || self.stops_within(self.part(device, reason, knows_the_state)) {
                 return;
             }
         }
     }
 
-    fn converse(&self, device: &Device, knows_the_state: &mut bool) -> Result<Infallible, Error> {
+    fn converse(&self, device: &Device, lookup: &mut Lookup, knows_the_state: &mut bool) -> Result<Infallible, Error> {
         let (address, version) = {
             let live = lock(&device.live);
             (live.address.clone().ok_or(Error::AddressUnknown)?, live.version()?)
         };
-        let stream = Link::open(&address)?;
+        let stream = Link::open(lookup.find(&address)?)?;
         lock(&device.live).socket = stream.try_clone().ok();
         if self.is_stopped() {
             return Err(Error::Closed);
@@ -562,6 +564,7 @@ impl Live {
 
     fn version(&self) -> Result<Version, Error> {
         match (&self.announced, self.proven) {
+            (_, Some(proven)) if self.failures.is_multiple_of(2) => Ok(proven),
             (Some(announced), _) => Version::parse(announced).ok_or_else(|| Error::UnsupportedVersion(announced.clone())),
             (None, Some(proven)) => Ok(proven),
             (None, None) => Ok(VERSIONS_TO_TRY[self.tried % VERSIONS_TO_TRY.len()]),
@@ -609,7 +612,7 @@ mod tests {
     #[test]
     fn a_request_on_a_connection_that_the_plugin_closed_names_its_reason() {
         let device = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let stream = Link::open(&device.local_addr().unwrap().to_string()).unwrap();
+        let stream = Link::open(device.local_addr().unwrap()).unwrap();
         let socket = stream.try_clone().ok();
         let link = Link::start(stream, Version::V33, Key([0; 16]), Instant::now()).unwrap();
         let mut live = Live { socket, writer: link.writer().ok(), ..Live::default() };
@@ -618,6 +621,18 @@ mod tests {
         live.hang_up_for(Error::Unanswered);
 
         assert_eq!(live.send(&request::heartbeat("lamp")), Err(Error::Unanswered));
+    }
+
+    #[test]
+    fn a_version_that_worked_comes_before_another_one_that_is_announced() {
+        let announced = |version: &str, failures| {
+            Live { announced: Some(version.into()), proven: Some(Version::V33), failures, ..Live::default() }.version()
+        };
+
+        assert_eq!(announced("3.2", 0), Ok(Version::V33));
+        assert_eq!(announced("3.2", 1), Err(Error::UnsupportedVersion("3.2".into())));
+        assert_eq!(announced("3.4", 1), Ok(Version::V34));
+        assert_eq!(announced("3.2", 2), Ok(Version::V33));
     }
 
     #[test]

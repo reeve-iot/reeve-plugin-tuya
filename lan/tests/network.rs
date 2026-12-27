@@ -221,7 +221,7 @@ fn a_device_that_does_not_say_what_it_is_waits_for_the_type() {
     assert_eq!(problem, Error::KindUnknown("1, 2, 3, 4".into()));
     drop(listener);
 
-    let listener = Listener::start(known(&options, &simulator, Some(Kind::Light)));
+    let listener = Listener::start(known(&options, &simulator, Some(Kind::Light(None))));
     assert_eq!(listener.light(|_| true).brightness, Some(50));
 }
 
@@ -490,6 +490,21 @@ fn a_device_of_an_unsupported_version_is_offline_with_the_reason() {
     let simulator = Simulator::start(options.clone()).unwrap();
 
     assert_eq!(Listener::with(found(&options, &simulator)).offline(), Error::UnsupportedVersion("3.2".into()));
+}
+
+#[test]
+fn a_device_with_an_address_that_changes_its_version_is_connected_again() {
+    let options = device(Model::Switch, "3.3");
+    let before = Simulator::start(options.clone()).unwrap();
+    let port = before.port();
+    let listener = Listener::with(Settings { broadcasts: true, ..settings(known(&options, &before, Some(Kind::Switch))) });
+    listener.channels(&[(0, false)]);
+    drop(before);
+
+    let after = Simulator::start(Options { version: "3.4".into(), broadcasts: true, port, ..options }).unwrap();
+    after.set(1, json!(true));
+
+    listener.channels(&[(0, true)]);
 }
 
 #[test]
