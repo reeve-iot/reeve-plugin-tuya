@@ -50,8 +50,8 @@ Announcements arrive as plain JSON on UDP port 6666 (3.1) and encrypted with a k
 6667. Devices with 3.5 also answer a question sent to port 7000. The address of a device is the one its announcement was
 sent from, never the one named inside.
 
-Some devices answer the question for their state with `data unvalid`. They are asked again for data points by number: 1 to
-9 and 18 to 25.
+Some devices with 3.3 or 3.4 answer the question for their state with `data unvalid`. They are asked again for data points
+by number: 1 to 9 and 18 to 25.
 
 ## Data points
 
@@ -82,10 +82,12 @@ For a few plugs the Tuya cloud declares whole volts and watts for values that ar
 | The connection breaks within 10 seconds, three times in a row | offline until the next answer |
 | No message for three rounds of 10 seconds | the connection is closed and opened again |
 | Data points that fit no layout, or not the type | Degraded with the data points; the device does not appear |
-| A damaged frame | the connection is closed and opened again |
+| A damaged frame | the connection is closed and opened again; a frame that the key does not open is skipped once the key has proved right |
 | A UDP port cannot be opened | tried again after 1 second, up to once a minute; Degraded when a device relies on it |
 | More than 64 devices without a key | the others are not listed |
+| A command is not confirmed within 5 seconds | it fails, and the connection is opened again, so that a late answer cannot confirm the next command |
 | A command fails | the caller gets the reason; the command is not repeated |
+| Reeve does not take a report | a line in the log; the device is reported again with its next change or a resync |
 
 ## Rules for contributors
 

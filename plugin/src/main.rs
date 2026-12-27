@@ -88,16 +88,16 @@ impl Tuya {
         let connections = ConnectionResourceRequest::new(CONNECTIONS);
         let mut last_failure = None;
         loop {
-            let turn = match &*lock(&self.phase) {
+            let is_connected = match &*lock(&self.phase) {
                 Phase::Stopped => return,
-                Phase::Waiting => self.host.connection_acquire(&connections).and_then(|answer| match answer.held {
-                    true => Ok(Some(self.connect()?)),
-                    false => Ok(None),
-                }),
-                Phase::Connected(_) => {
-                    self.host.connection_is_owned(&connections).map(|answer| (!answer.held).then_some(Phase::Waiting))
-                }
+                Phase::Waiting => false,
+                Phase::Connected(_) => true,
             };
+            let turn = self.may_connect(&connections, is_connected).and_then(|may| match (is_connected, may) {
+                (false, true) => self.connect().map(Some).inspect_err(|_| drop(self.host.connection_release(&connections))),
+                (true, false) => Ok(Some(Phase::Waiting)),
+                _ => Ok(None),
+            });
             let failure = turn.as_ref().err().map(ToString::to_string);
             if let Some(reason) = failure.as_ref().filter(|_| failure != last_failure && !self.host.is_cancelled()) {
                 self.host.warning(format!("The connections to the devices cannot be opened: {reason}"));
@@ -112,7 +112,12 @@ impl Tuya {
         }
     }
 
+    fn may_connect(&self, connections: &ConnectionResourceRequest, is_connected: bool) -> Result<bool> {
+        Ok((!is_connected && self.host.connection_acquire(connections)?.held) || self.host.connection_is_owned(connections)?.held)
+    }
+
     fn connect(&self) -> Result<Phase> {
+        self.reporter.forget_troubles();
         let devices = self.config.as_ref().map(|config| config.devices.clone()).unwrap_or_default();
         let settings = Settings { devices, poll_interval: POLL_INTERVAL, broadcasts: true, port: DEVICE_PORT };
         let reporter = self.reporter.clone();

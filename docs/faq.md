@@ -44,10 +44,11 @@ broadcasts.
 
 Fix: stop that program, or enter the address of every device.
 
-### A light is too dark at 100 %
+### A light shows or gets the wrong brightness
 
-Cause: some old lights use the brightness range 0–255 where others use 10–1000, and do not say which. The plugin tells
-them apart by their colour format and by the values they report.
+Cause: some lights use the brightness range 0–255 where others use 10–1000, and do not say which. For the older bulbs the
+plugin tells them apart by their colour format and by the values they report. For a dimmer with its brightness in data
+point 2 it always assumes 10–1000.
 
 Fix: none yet. Please open an issue with the data points of the light.
 

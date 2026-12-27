@@ -131,9 +131,7 @@ impl Network {
         *lock(&self.inner.stopped) = true;
         self.inner.stopping.notify_all();
         for device in self.inner.devices.values() {
-            if let Some(socket) = &lock(&device.live).socket {
-                let _ = socket.shutdown(Shutdown::Both);
-            }
+            lock(&device.live).hang_up();
         }
         let threads = std::mem::take(&mut *lock(&self.inner.threads));
         for thread in threads {
@@ -275,6 +273,9 @@ impl Inner {
         let Some(device) = self.devices.get(&announcement.id) else { return self.meet(announcement.id) };
         let mut live = lock(&device.live);
         if device.known.address.is_none() {
+            if live.address.is_none() {
+                live.failures = 0;
+            }
             live.address = Some(format!("{}:{}", announcement.address, self.port));
         }
         live.announced = Some(announcement.version);
@@ -377,8 +378,12 @@ impl Inner {
     fn take(&self, device: &Device, message: &Message, version: Version) -> Result<bool, Error> {
         let mut live = lock(&device.live);
         if let Some(pending) = live.pending.take_if(|pending| pending.is_answered_by(message, version)) {
-            let answer = if message.code == 0 { Ok(()) } else { Err(Error::Refused(message.code)) };
-            let _ = pending.done.send(answer);
+            if message.code == 0 {
+                self.accept(device, &mut live, pending.points);
+                let _ = pending.done.send(Ok(()));
+            } else {
+                let _ = pending.done.send(Err(Error::Refused(message.code)));
+            }
         }
         let is_a_query = [QUERY, NEW_QUERY].contains(&message.command);
         if is_a_query && message.text.windows(POINTS_ARE_NOT_VALID.len()).any(|part| part == POINTS_ARE_NOT_VALID) {
@@ -443,7 +448,7 @@ impl Inner {
         if given_up() {
             return Err(Error::GivenUp);
         }
-        let (points, answer) = {
+        let answer = {
             let mut live = lock(&device.live);
             if let (None, Presence::Offline(reason)) = (&live.writer, &live.presence) {
                 return Err(reason.clone());
@@ -453,25 +458,28 @@ impl Inner {
             let request = request::control(id, version, &points);
             let sequence = live.send(&request)?;
             let (done, answer) = channel();
-            live.pending = Some(Pending { sequence, command: request.command, points: points.clone(), done });
-            (points, answer)
+            live.pending = Some(Pending { sequence, command: request.command, points, done });
+            answer
         };
-        let answer = answer.recv_timeout(PATIENCE_FOR_AN_ANSWER);
-        let mut live = lock(&device.live);
-        live.pending = None;
-        match answer {
-            Ok(Ok(())) => {
-                self.accept(device, &mut live, points);
-                Ok(())
-            }
-            Ok(Err(reason)) => Err(reason),
+        match answer.recv_timeout(PATIENCE_FOR_AN_ANSWER) {
+            Ok(answer) => answer,
             Err(RecvTimeoutError::Disconnected) => Err(Error::Closed),
-            Err(RecvTimeoutError::Timeout) => Err(Error::Unconfirmed),
+            Err(RecvTimeoutError::Timeout) => {
+                lock(&device.live).hang_up();
+                Err(Error::Unconfirmed)
+            }
         }
     }
 }
 
 impl Live {
+    fn hang_up(&mut self) {
+        self.pending = None;
+        if let Some(socket) = &self.socket {
+            let _ = socket.shutdown(Shutdown::Both);
+        }
+    }
+
     fn version(&self) -> Result<Version, Error> {
         match (&self.announced, self.proven) {
             (Some(announced), _) => Version::parse(announced).ok_or_else(|| Error::UnsupportedVersion(announced.clone())),

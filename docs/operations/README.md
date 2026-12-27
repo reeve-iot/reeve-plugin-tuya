@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- A Reeve host with Reeve SDK 1.14.1 support, on x86-64 or arm64. Reeve refuses to install a release whose
+- A Reeve host with Reeve SDK 1.16.0 support, on x86-64 or arm64. Reeve refuses to install a release whose
   `minSdkVersion` is above its own SDK version.
 - Access to `ghcr.io`, from which the backend pulls the plugin.
 - The devices reachable from the process that runs the plugin, on TCP port 6668. To find them by itself, the plugin
@@ -94,7 +94,7 @@ The device's `sourceId` is its Tuya device id.
 | State | When |
 |---|---|
 | NotConfigured | a line of the configuration is wrong |
-| Healthy | every configured device answers; the message counts them and lists devices heard on the network that have no key |
+| Healthy | every configured device answers; the message counts them and lists devices heard on the network that have no key. Also a replica that waits because another one holds the connections |
 | Degraded | a device is offline, does not accept the connection, needs a type, or has not reported a state; or broadcasts cannot be received although a device relies on them. The message starts with how many devices are not ready and names them under each reason |
 
 What each message means is in the [FAQ](../faq.md).

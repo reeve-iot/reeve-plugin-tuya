@@ -63,6 +63,7 @@ pub struct Change {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct State {
     kind: Option<Kind>,
+    was_a_light: bool,
     points: BTreeMap<u8, Value>,
 }
 
@@ -90,6 +91,7 @@ impl State {
 
     pub fn update(&mut self, points: Fields) {
         self.points.extend(points.into_iter().filter_map(|(point, value)| Some((point.parse().ok()?, value))));
+        self.was_a_light |= self.light_points().is_some();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -146,7 +148,8 @@ impl State {
     }
 
     fn light_points(&self) -> Option<LightPoints> {
-        let is_mode = |point: u8| self.word(point).is_some_and(|mode| MODES.contains(&mode));
+        let is_a_light = self.was_a_light || self.kind == Some(Kind::Light);
+        let is_mode = |point: u8| self.word(point).is_some_and(|mode| is_a_light || MODES.contains(&mode));
         if self.flag(20).is_some() && (is_mode(21) || (self.word(21).is_none() && self.number(22).is_some())) {
             return Some(LightPoints {
                 switch: 20,
@@ -431,6 +434,17 @@ mod tests {
             json!({"20": 5}),
         ] {
             assert!(matches!(state(None, points.clone()).reading(), Err(Error::KindUnknown(_))), "{points}");
+        }
+    }
+
+    #[test]
+    fn a_light_stays_one_in_a_mode_nobody_has_heard_of() {
+        for (switch, mode, white, word) in [("20", "21", "22", "static"), ("1", "2", "3", "scene_9")] {
+            let mut state = state(None, json!({switch: true, mode: "white", white: 200}));
+            state.update(json!({mode: word}).as_object().unwrap().clone());
+
+            assert_eq!(light(&state).tone, Tone::Effect);
+            assert_eq!(sent(&state, Change { brightness: Some(100), ..Change::default() })[mode], "white");
         }
     }
 

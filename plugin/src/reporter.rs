@@ -51,6 +51,10 @@ impl Reporter {
         }
     }
 
+    pub fn forget_troubles(&self) {
+        lock(&self.devices).values_mut().for_each(|device| (device.offline, device.problem) = (None, None));
+    }
+
     pub fn forget_descriptions(&self) {
         lock(&self.devices).values_mut().for_each(|device| device.described = None);
     }

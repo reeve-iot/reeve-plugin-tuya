@@ -295,6 +295,18 @@ fn a_resync_describes_and_reports_everything_again() {
 }
 
 #[test]
+fn an_instance_that_holds_the_connections_already_opens_them() {
+    let (id, simulator) = simulate(Model::Switch);
+    let harness = plugin();
+    harness.answer("connection.acquire", |_: Value| Ok(ConnectionHeldResponse::new(false)));
+    let instance = harness.create(configured(&id, &simulator, "switch"));
+    instance.start().unwrap();
+
+    state(&harness, |_| true);
+    instance.stop().unwrap();
+}
+
+#[test]
 fn a_replica_without_the_connections_hands_commands_over_until_its_turn_comes() {
     let (id, simulator) = simulate(Model::Switch);
     let may = Arc::new(AtomicBool::new(false));

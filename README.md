@@ -39,7 +39,7 @@ program, such as Home Assistant with LocalTuya, at the same time.
 
 ## Requirements
 
-- A Reeve host with Reeve SDK 1.14.1 support, on x86-64 or arm64.
+- A Reeve host with Reeve SDK 1.16.0 support, on x86-64 or arm64.
 - The devices and Reeve on the same network. When broadcasts do not reach Reeve, as behind a VLAN or in Kubernetes, the
   plugin needs the address of each device.
 - The device id and the local key of each device.

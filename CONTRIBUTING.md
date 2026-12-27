@@ -18,7 +18,7 @@ device for the tests. See [Architecture](docs/architecture/README.md#structure).
 `reeve-plugindev`, the tool of the Reeve SDK, packs the plugin. It is a .NET tool and needs the .NET 11 SDK:
 
 ```bash
-dotnet tool install --global Reeve.PluginDev --version 1.14.1
+dotnet tool install --global Reeve.PluginDev --version 1.16.0
 ```
 
 ```bash
@@ -71,8 +71,12 @@ for user-visible changes.
 CodeRabbit reviews a pull request once, when it is opened. Comment `@coderabbitai review` to review the commits since
 then. Its settings live in `.coderabbit.yaml`.
 
+SonarCloud analyses the code and its test coverage when the repository has the secret `SONAR_TOKEN`; without it the job
+does nothing. The project is described in `sonar-project.properties`.
+
 Renovate keeps the crates and the GitHub Actions up to date. The Reeve SDK, the Rust toolchain in
-`rust-toolchain.toml`, and the versions of `cargo-about`, `Reeve.PluginDev` and oras in the workflows are moved by
+`rust-toolchain.toml`, and the versions of `cargo-about`, `cargo-llvm-cov`,
+`Reeve.PluginDev` and oras in the workflows are moved by
 hand.
 
 ## Releasing
