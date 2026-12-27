@@ -33,7 +33,7 @@ paired again has a new key**. The app does not show it. Ways to get it:
   devices. Tuya offers a trial edition [for individual developers and for
   debugging](https://developer.tuya.com/en/docs/iot/membership-service?id=K9m8k45jwvg9j), prohibits its commercial use
   and limits the number of calls and devices. According to tinytuya it ends after a month and can be extended. Read
-  Tuya's terms of use before you sign up; this project has not reviewed them. The keys stay valid when the trial ends.
+  Tuya's terms of use before you sign up. The keys stay valid when the trial ends.
 
 The plugin contains no client for the Tuya cloud and cannot fetch a key.
 
@@ -86,7 +86,7 @@ The device's `sourceId` is its Tuya device id.
 - A light shows either its colour temperature or its colour, whichever is active. While it runs a scene it shows neither
   and no brightness; a new brightness, temperature or colour ends the scene.
 - The devices do not tell the range of their colour temperature. The plugin assumes 2000 to 6500 K, as the Tuya
-  integration of Home Assistant does, whose readings it is tested against. tuya-local assumes 2700 to 6500 K for most
+  integration of Home Assistant does. tuya-local assumes 2700 to 6500 K for most
   lights. The values are approximate.
 - Voltage and power are read as tenths, or as hundredths when the voltage would otherwise be above 500 V.
 - The USB sockets of a power strip are often data point 7, which is channel 6.
