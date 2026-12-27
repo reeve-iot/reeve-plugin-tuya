@@ -11,6 +11,22 @@ This plugin contains the following third-party packages.
 It also contains the Rust standard library, copyright The Rust Project Developers, under MIT OR Apache-2.0:
 https://github.com/rust-lang/rust
 
+## Notices inside source files
+
+Some packages contain code of others and name them only in their source files. All of it is under the MIT licence or
+offered under it, except where noted; the text of the licence is below.
+
+- polyval: parts adapted from `ghash_ctmul64.c` and `ghash_ctmul32.c` of BearSSL, Copyright (c) 2016 Thomas Pornin
+  <pornin@bolet.org>; parts adapted from HPCrypt, Copyright (c) 2024 HPCrypt Contributors.
+- aes: the fixsliced implementation is adapted from the C implementation by Alexandre Adomnicai, Nanyang Technological
+  University, Singapore.
+- serde_json: the module `lexical` is derived from the crate `lexical`, copyright Alexander Huszagh.
+- cpubits: contains a copy of the macro `cfg_if`, Copyright (c) 2014 Alex Crichton.
+- uuid: Copyright 2013-2014 The Rust Project Developers, Copyright 2018 The Uuid Project Developers.
+- if-addrs: Copyright 2018 MaidSafe.net limited.
+- socket2: Copyright 2015 The Rust Project Developers.
+- sha2: the arm64 implementation is adapted from Mbed TLS, which is under the Apache License 2.0.
+
 ## Licence texts
 {{#each licenses}}
 
