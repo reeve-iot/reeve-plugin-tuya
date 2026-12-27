@@ -144,6 +144,7 @@ mod tests {
     fn a_device_that_takes_no_more_data_has_stopped_answering() {
         let device = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let stream = Link::open(&device.local_addr().unwrap().to_string()).unwrap();
+        assert!(stream.write_timeout().unwrap().is_some());
         stream.set_write_timeout(Some(Duration::from_millis(50))).unwrap();
         let link = Link::start(stream, Version::V33, Key([0; key::LENGTH]), Instant::now()).unwrap();
         let mut writer = link.writer().unwrap();
