@@ -97,6 +97,11 @@ impl Listener {
         assert_eq!(readings.len(), 1, "{readings:?}");
     }
 
+    fn wait_for_the_connection(&self, simulator: &Simulator) {
+        simulator.set(1, json!(true));
+        self.channels(&[(0, true)]);
+    }
+
     fn offline(&self) -> Error {
         self.wait("an offline device", |event| match event {
             Event::Offline { reason, .. } => Some(reason),
@@ -325,6 +330,30 @@ fn a_command_that_version_3_1_leaves_open_points_to_the_key() {
     listener.channels(&[(0, false)]);
 
     assert_eq!(listener.change(&options, turn(0, true)), Err(Error::KeyDoubtful));
+}
+
+#[test]
+fn a_lost_connection_says_who_closed_it() {
+    let lost = |listener: &Listener| {
+        listener.wait("a lost connection", |event| match event {
+            Event::Lost { reason, .. } => Some(reason.to_string()),
+            _ => None,
+        })
+    };
+    let options = Options { habit: Habit::IgnoresCommands, ..device(Model::Switch, "3.4") };
+    let simulator = Simulator::start(options.clone()).unwrap();
+    let listener = Listener::start(known(&options, &simulator, Some(Kind::Switch)));
+    listener.channels(&[(0, false)]);
+
+    simulator.hang_up();
+    let reason = lost(&listener);
+    assert!(reason.starts_with("the device closed the connection"), "{reason}");
+    listener.wait_for_the_connection(&simulator);
+
+    assert_eq!(listener.change(&options, turn(0, false)), Err(Error::Unconfirmed));
+    let reason = lost(&listener);
+    assert!(reason.starts_with("the plugin closed the connection"), "{reason}");
+    assert!(reason.contains("did not answer a command"), "{reason}");
 }
 
 #[test]
