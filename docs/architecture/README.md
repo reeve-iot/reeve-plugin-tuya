@@ -23,7 +23,7 @@ that a command was queued, and hands on the raw bytes of a message that it canno
 
 ## Connection model
 
-Many devices accept one local connection, so exactly one replica connects. An instance asks the host for the connection
+Exactly one replica connects to the devices. An instance asks the host for the connection
 named `devices` every 5 seconds until it gets it, and gives up its connections when the host says that it lost it.
 Without it, the instance forwards commands and resyncs to the holder.
 
@@ -34,10 +34,7 @@ announcements, one per UDP port. The plugin asks for announcements after 1, 2, 4
 Commands to one device wait in a line and are served in the order in which they came. A command whose caller has given up
 by the time its turn comes is not sent. A command succeeds only when the device reports the wanted
 values; the state in Reeve never comes from a command. After an acknowledgement the plugin asks for the state and waits 5
-seconds for the values. In version 3.5 an acknowledgement does not say which command it belongs to, so a refusal that comes
-late or twice can fail the next command although the device carries it out. The state is right in that case too.
-In the older versions a refusal counts only with the sequence number of the command. From a device that does not repeat the
-number, a refusal reads as a missing answer after 5 seconds, and the connection is opened again.
+seconds for the values. In the versions 3.1 to 3.4 a refusal counts only with the sequence number of the command.
 
 ## Protocol
 
@@ -60,7 +57,7 @@ by number: 1 to 9 and 18 to 25.
 
 ## Data points
 
-The local protocol has numbers and values, but neither names nor units. The layouts come from the definitions of
+The local protocol has numbers and values. The layouts come from the definitions of
 tuya-local and from recordings of Home Assistant:
 
 | Layout | Recognised by | Data points |
@@ -70,7 +67,10 @@ tuya-local and from recordings of Home Assistant:
 | Metering plug | 1 is on or off, 18, 19 and 20 are numbers | 1 to 8 channels, 18 mA, 19 power, 20 voltage |
 | Anything else | the type in the configuration | |
 
-The plugin does not guess beyond that. In the definitions of tuya-local, a rule that takes any device with an on/off data
+The brightness runs from 10 to 1000 in data points 22 and 2, and from 25 to 255 in data point 3, or from 10 to 1000 there
+when the colour format or a value above 255 shows it. The types `light 255` and `light 1000` replace this choice.
+
+The type is asked for because in the definitions of tuya-local a rule that takes any device with an on/off data
 point 1 for a switch also matches humidifiers, vacuum cleaners and a garage door opener.
 
 For a few plugs the Tuya cloud declares whole volts and watts for values that are tenths, and Home Assistant shows
@@ -81,6 +81,7 @@ For a few plugs the Tuya cloud declares whole volts and watts for values that ar
 | Event | Behaviour |
 |---|---|
 | No connection three times in a row, 10 seconds apart | device offline, Degraded; online again with the next answer |
+| The name server does not answer within 3 seconds | counts as no connection |
 | No announcement for 30 seconds and no address | the same |
 | A key that does not fit | offline at once when the device proves it, otherwise after three attempts, or after each version was tried once |
 | The connection breaks | a line in the log that says whether the device or the plugin closed it, and why; opened again after a second, or after 10 when it lasted less than 10 seconds; a command that waits for its answer fails with the same reason, except that one nobody answers has a message of its own, and that version 3.1 points to the key. Health stays Healthy until the third failure |

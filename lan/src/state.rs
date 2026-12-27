@@ -18,7 +18,13 @@ const COLDEST_MIRED: f64 = 1_000_000.0 / 6500.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Switch,
-    Light,
+    Light(Option<Range>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Range {
+    To255,
+    To1000,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -80,8 +86,7 @@ struct LightPoints {
     white: Option<u8>,
     warmth: Option<u8>,
     colour: Option<(u8, Format)>,
-    darkest: f64,
-    brightest: f64,
+    range: Range,
 }
 
 impl State {
@@ -132,7 +137,7 @@ impl State {
             Layout::Relays { meter }
         };
         match self.kind {
-            Some(Kind::Light) => {
+            Some(Kind::Light(_)) => {
                 light().or_else(|| self.dimmer_points().map(Layout::Light)).ok_or_else(|| Error::KindWrong(self.known()))
             }
             Some(Kind::Switch) if self.channels().is_empty() => Err(Error::KindWrong(self.known())),
@@ -148,7 +153,7 @@ impl State {
     }
 
     fn light_points(&self) -> Option<LightPoints> {
-        let is_a_light = self.was_a_light || self.kind == Some(Kind::Light);
+        let is_a_light = self.was_a_light || matches!(self.kind, Some(Kind::Light(_)));
         let is_mode = |point: u8| self.word(point).is_some_and(|mode| is_a_light || MODES.contains(&mode));
         if self.flag(20).is_some() && (is_mode(21) || (self.word(21).is_none() && self.number(22).is_some())) {
             return Some(LightPoints {
@@ -157,40 +162,46 @@ impl State {
                 white: self.number(22).map(|_| 22),
                 warmth: self.number(23).map(|_| 23),
                 colour: self.word(24).map(|_| (24, Format::Hsv)),
-                darkest: 10.0,
-                brightest: 1000.0,
+                range: self.range(Range::To1000),
             });
         }
         if self.flag(1).is_none() || !is_mode(2) {
             return None;
         }
         let colour = self.word(5).map(|text| (5, Format::of(text)));
-        let (darkest, brightest) = if self.is_fine(colour.map(|(_, format)| format)) { (10.0, 1000.0) } else { (25.0, 255.0) };
+        let range = self.range(self.reported_range(colour.map(|(_, format)| format)));
         Some(LightPoints {
             switch: 1,
             mode: Some(2),
             white: self.number(3).map(|_| 3),
             warmth: self.number(4).map(|_| 4),
             colour,
-            darkest,
-            brightest,
+            range,
         })
     }
 
     fn dimmer_points(&self) -> Option<LightPoints> {
         self.flag(1)?;
-        let plain =
-            LightPoints { switch: 1, mode: None, white: None, warmth: None, colour: None, darkest: 10.0, brightest: 1000.0 };
+        let range = self.range(Range::To1000);
+        let plain = LightPoints { switch: 1, mode: None, white: None, warmth: None, colour: None, range };
         if self.number(2).is_some() {
             return Some(LightPoints { white: Some(2), ..plain });
         }
         self.number(3)?;
-        let (darkest, brightest) = if self.is_fine(None) { (10.0, 1000.0) } else { (25.0, 255.0) };
-        Some(LightPoints { white: Some(3), warmth: self.number(4).map(|_| 4), darkest, brightest, ..plain })
+        let range = self.range(self.reported_range(None));
+        Some(LightPoints { white: Some(3), warmth: self.number(4).map(|_| 4), range, ..plain })
     }
 
-    fn is_fine(&self, colour: Option<Format>) -> bool {
-        colour == Some(Format::Hsv) || [3, 4].iter().any(|point| self.number(*point) > Some(255.0))
+    fn range(&self, otherwise: Range) -> Range {
+        match self.kind {
+            Some(Kind::Light(Some(entered))) => entered,
+            _ => otherwise,
+        }
+    }
+
+    fn reported_range(&self, colour: Option<Format>) -> Range {
+        let is_fine = colour == Some(Format::Hsv) || [3, 4].iter().any(|point| self.number(*point) > Some(255.0));
+        if is_fine { Range::To1000 } else { Range::To255 }
     }
 
     fn channels(&self) -> BTreeMap<u8, bool> {
@@ -311,23 +322,36 @@ impl State {
     }
 }
 
+impl Range {
+    fn ends(self) -> (f64, f64) {
+        match self {
+            Range::To255 => (25.0, 255.0),
+            Range::To1000 => (10.0, 1000.0),
+        }
+    }
+}
+
 impl LightPoints {
     fn percent(&self, value: f64) -> u8 {
-        percent((value - self.darkest) / (self.brightest - self.darkest))
+        let (darkest, brightest) = self.range.ends();
+        percent((value - darkest) / (brightest - darkest))
     }
 
     fn raw(&self, percent: u8) -> i64 {
-        (self.darkest + f64::from(percent.clamp(1, 100)) / 100.0 * (self.brightest - self.darkest)).round() as i64
+        let (darkest, brightest) = self.range.ends();
+        (darkest + f64::from(percent.clamp(1, 100)) / 100.0 * (brightest - darkest)).round() as i64
     }
 
     fn kelvin(&self, value: f64) -> u16 {
-        let mired = WARMEST_MIRED - (value / self.brightest).clamp(0.0, 1.0) * (WARMEST_MIRED - COLDEST_MIRED);
+        let (_, brightest) = self.range.ends();
+        let mired = WARMEST_MIRED - (value / brightest).clamp(0.0, 1.0) * (WARMEST_MIRED - COLDEST_MIRED);
         (1_000_000.0 / mired).round() as u16
     }
 
     fn warmth(&self, kelvin: u16) -> i64 {
+        let (_, brightest) = self.range.ends();
         let mired = (1_000_000.0 / f64::from(kelvin)).clamp(COLDEST_MIRED, WARMEST_MIRED);
-        ((WARMEST_MIRED - mired) / (WARMEST_MIRED - COLDEST_MIRED) * self.brightest).round() as i64
+        ((WARMEST_MIRED - mired) / (WARMEST_MIRED - COLDEST_MIRED) * brightest).round() as i64
     }
 }
 
@@ -366,7 +390,7 @@ mod tests {
     #[test]
     fn lights_read_as_in_home_assistant_except_for_effects() {
         for case in home_assistant("lights") {
-            let light = light(&state(Some(Kind::Light), case["points"].clone()));
+            let light = light(&state(Some(Kind::Light(None)), case["points"].clone()));
             let brightness = case["brightness"].as_f64().unwrap() / 2.55;
 
             assert!(light.on, "{case}");
@@ -453,7 +477,7 @@ mod tests {
         let cover = json!({"1": "open", "2": 100});
 
         assert_eq!(state(Some(Kind::Switch), cover.clone()).reading(), Err(Error::KindWrong("1, 2".into())));
-        assert_eq!(state(Some(Kind::Light), cover).reading(), Err(Error::KindWrong("1, 2".into())));
+        assert_eq!(state(Some(Kind::Light(None)), cover).reading(), Err(Error::KindWrong("1, 2".into())));
     }
 
     #[test]
@@ -471,6 +495,32 @@ mod tests {
                 assert!(read.abs_diff(kelvin) <= 30, "{kelvin} K came back as {read} K");
             }
         }
+    }
+
+    #[test]
+    fn a_light_uses_the_range_that_is_entered_for_it() {
+        let half = Change { brightness: Some(50), ..Change::default() };
+        for (points, range, brightness, wanted) in [
+            (json!({"1": true, "2": 255, "3": 25}), Range::To255, 100, json!({"2": 140})),
+            (json!({"1": true, "3": 255}), Range::To1000, 25, json!({"3": 505})),
+            (json!({"1": true, "2": "white", "3": 255, "4": 0}), Range::To1000, 25, json!({"3": 505})),
+            (json!({"1": true, "2": "white", "3": 255, "5": "000003e803e8"}), Range::To255, 100, json!({"3": 140})),
+            (json!({"20": true, "21": "white", "22": 255, "23": 0}), Range::To255, 100, json!({"22": 140})),
+        ] {
+            let state = state(Some(Kind::Light(Some(range))), points.clone());
+
+            assert_eq!(light(&state).brightness, Some(brightness), "{points}");
+            assert_eq!(sent(&state, half.clone()), wanted, "{points}");
+        }
+    }
+
+    #[test]
+    fn the_range_that_is_entered_holds_for_the_colour_temperature_too() {
+        let cold = Change { kelvin: Some(6500), ..Change::default() };
+        let state = state(Some(Kind::Light(Some(Range::To255))), json!({"20": true, "21": "white", "22": 255, "23": 255}));
+
+        assert_eq!(light(&state).tone, Tone::White { kelvin: Some(6500) });
+        assert_eq!(sent(&state, cold), json!({"23": 255}));
     }
 
     #[test]

@@ -4,16 +4,16 @@
 
 ### The device takes the connection but does not answer
 
-Cause: the local key is wrong, because the device was paired again or the key was copied wrongly. Or another program is
-connected to the device, and it allows only one local connection. The protocol does not tell the two apart.
+Cause: another program is connected to the device, or the local key is wrong, because the device was paired again or the
+key was copied wrongly.
 
 Fix: close the app and stop other software that controls the device locally. If that does not help, [read the
 key](operations/README.md#local-keys) again.
 
 ### The device did not take the command, version 3.1
 
-Cause: a device with version 3.1 of the protocol tells its state without a key, so it looks healthy even with a wrong one.
-Only a command shows the mistake.
+Cause: the local key is wrong. A device with version 3.1 of the protocol tells its state without a key, so only a command
+shows it.
 
 Fix: [read the key](operations/README.md#local-keys) again.
 
@@ -39,14 +39,14 @@ Fix: let only one program control the device locally.
 
 ### The data points do not tell what the device is
 
-Cause: the plugin recognises plugs that measure and most lights. Other devices look too much alike.
+Cause: the device needs its type.
 
 Fix: enter `switch` or `light` as the last part of the device's line in **Devices**. Do so only when it is one: with
 `switch`, every data point from 1 to 8 that is on or off becomes a channel.
 
 ### The data points do not fit the type
 
-Cause: the type is wrong, or the device is of a kind that is not supported.
+Cause: the type is wrong, or the device is not a plug, switch or light.
 
 Fix: correct the type, or remove the device. See [Supported devices](../README.md#supported-devices).
 
@@ -66,11 +66,10 @@ Fix: stop that program, or enter the address of every device.
 
 ### A light shows or gets the wrong brightness
 
-Cause: some lights use the brightness range 0–255 where others use 10–1000, and do not say which. For the older bulbs the
-plugin tells them apart by their colour format and by the values they report. For a dimmer with its brightness in data
-point 2 it always assumes 10–1000.
+Cause: some lights use the brightness range up to 255 and others the range up to 1000, and this one uses the other range.
 
-Fix: none yet. Please open an issue with the data points of the light.
+Fix: enter `light 255` or `light 1000` as the last part of the device's line in **Devices**. When a light at full
+brightness shows about 25 %, enter `light 255`. When it stays dim at 100 %, enter `light 1000`.
 
 ### A key that I entered earlier is gone
 
@@ -87,8 +86,3 @@ Yes. The app reaches it through the cloud. On the same network the app may also 
 ### Does the plugin need the internet?
 
 No. It talks only to the devices.
-
-### Can the plugin fetch the local keys from my Tuya account?
-
-No. That needs an application registered with Tuya. Home Assistant signs in with a client id that Tuya issued to it, and
-this plugin does not use it.

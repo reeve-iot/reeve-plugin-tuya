@@ -12,20 +12,32 @@ itself belongs in the [Reeve repository](https://github.com/reeve-iot/reeve/secu
 
 Security fixes go into the newest release.
 
-## What the plugin trusts
+## Before you set it up
 
-- The local keys are a secret field, which Reeve stores encrypted. The plugin never writes a key to the log or into a
-  message.
-- Protocol versions 3.4 and 3.5 negotiate a key for each connection and authenticate every message. Version 3.3
-  encrypts with the local key but does not authenticate. Version 3.1 sends the state unencrypted, and the plugin does not
-  check the digest in its reports, because how devices compute it is not documented. The plugin cannot raise the version
-  of a device.
-- Someone who can alter the traffic of an open connection can repeat an earlier report, in every version. Reeve then shows
-  an old state until the next report, and a command that the device did not carry out can count as done when the repeated
-  report has the wanted values. The plugin does not check the sequence numbers, because devices are reported to use them
-  differently, some always sending zero. The protocol description of tinytuya names a counter for all messages in version
-  3.5, and one for each source inside the reports from 3.3 on. A repeated acknowledgement alone does not confirm a command.
-- An announcement on the network proves nothing: its encryption uses a key that is publicly known. The plugin connects
-  only to devices whose key it has, at the address the announcement came from, never at a loopback address or one named
-  inside the announcement. Someone on the network can forge an announcement and so keep a device offline, or make the
-  plugin use an older version of the protocol. A configured address is always used in place of the announced one.
+What protects the traffic between Reeve and a device depends on the version of the protocol, which the firmware of the
+device decides:
+
+| Version | Encryption | Authentication |
+|---|---|---|
+| 3.1 | commands only; the state is sent in plain text | none for the state, which the plugin accepts without a check |
+| 3.3 | everything, with the local key | none |
+| 3.4, 3.5 | everything, with a key negotiated for each connection | every message |
+
+- **Whoever has the local key of a device and reaches it on the network controls it**, and can imitate it towards Reeve.
+  The key stays the same until the device is paired again.
+- In every version, someone who can alter the traffic of an open connection can repeat an earlier report. The plugin
+  does not check the sequence numbers. Reeve then shows an old state until the next report, and a command that the device
+  did not carry out can count as done when the repeated report has the wanted values. A repeated acknowledgement alone does
+  not confirm a command.
+- Announcements prove nothing, because their encryption uses a key that is publicly known. Someone on the network can forge
+  one and so keep a device offline, or make the plugin use an older version of the protocol. The plugin connects only to
+  devices whose key it has, at the address the announcement came from, never at a loopback address or one named inside
+  the announcement. A configured address is always used in place of the announced one.
+- Reeve stores the local keys encrypted, as a secret field. The plugin never writes a key to the log or into a message.
+
+## What an operator must do
+
+- Keep the devices and Reeve on a network that only trusted people and devices can use.
+- Enter the address of each device in the configuration, and give the devices fixed addresses in your router.
+- Treat a local key like a password. When someone else may know it, pair the device again and enter its new key.
+- Install the newest release.

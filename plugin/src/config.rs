@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::net::Ipv4Addr;
 
-use tuya_lan::{Key, Kind, KnownDevice, is_device_id};
+use tuya_lan::{Key, Kind, KnownDevice, Range, is_device_id};
 
 const DEVICES: &str = "devices";
 const DEVICE_KEYS: &str = "deviceKeys";
@@ -89,8 +89,12 @@ impl Line<'_> {
         let kind = match part(3) {
             None => None,
             Some("switch") => Some(Kind::Switch),
-            Some("light") => Some(Kind::Light),
-            Some(other) => return Err(self.refuse(format!("the type must be switch or light, not '{other}'"))),
+            Some("light") => Some(Kind::Light(None)),
+            Some("light 255") => Some(Kind::Light(Some(Range::To255))),
+            Some("light 1000") => Some(Kind::Light(Some(Range::To1000))),
+            Some(other) => {
+                return Err(self.refuse(format!("the type must be switch, light, light 255 or light 1000, not '{other}'")));
+            }
         };
         Ok(Details { id, name: part(1).map(str::to_owned), address: address.map(str::to_owned), kind })
     }
@@ -151,10 +155,19 @@ mod tests {
         let config = read(&format!("\n{ID}, Desk lamp, 192.0.2.20, light\r\n"), &format!("{ID}, {KEY}\n{OTHER},{KEY}")).unwrap();
 
         let [only_a_key, full] = &config.devices[..] else { panic!("two devices, not {:?}", config.devices) };
-        assert_eq!((full.id.as_str(), full.key, full.kind), (ID, Key::parse(KEY).unwrap(), Some(Kind::Light)));
+        assert_eq!((full.id.as_str(), full.key, full.kind), (ID, Key::parse(KEY).unwrap(), Some(Kind::Light(None))));
         assert_eq!(full.address.as_deref(), Some("192.0.2.20"));
         assert_eq!((only_a_key.id.as_str(), &only_a_key.address, only_a_key.kind), (OTHER, &None, None));
         assert_eq!(config.names, BTreeMap::from([(ID.to_owned(), "Desk lamp".to_owned())]));
+    }
+
+    #[test]
+    fn a_light_can_name_the_range_of_its_brightness() {
+        for (text, range) in [("light 255", Range::To255), ("light 1000", Range::To1000)] {
+            let config = read(&format!("{ID}, , , {text}"), &format!("{ID}, {KEY}")).unwrap();
+
+            assert_eq!(config.devices[0].kind, Some(Kind::Light(Some(range))));
+        }
     }
 
     #[test]
@@ -163,7 +176,9 @@ mod tests {
         assert!(refusal("Desk lamp", &keys).starts_with("devices, line 1: it must start with the device id"));
         assert!(refusal(&format!("{ID}\n\n{ID}"), &keys).starts_with("devices, line 3: the device"));
         assert!(refusal(&format!("{ID}, a, b, light, 2"), &keys).contains("a name cannot contain a comma"));
-        assert!(refusal(&format!("{ID}, , , plug"), &keys).contains("must be switch or light, not 'plug'"));
+        assert!(
+            refusal(&format!("{ID}, , , plug"), &keys).contains("must be switch, light, light 255 or light 1000, not 'plug'")
+        );
         assert!(refusal(&format!("{ID}, , http://192.0.2.20"), &keys).contains("is not an address"));
         assert!(refusal(OTHER, &keys).contains("has no key in deviceKeys"));
         assert!(refusal("", ID).starts_with("deviceKeys, line 1: write a key as id, key"));

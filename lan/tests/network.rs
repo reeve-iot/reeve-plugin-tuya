@@ -221,7 +221,7 @@ fn a_device_that_does_not_say_what_it_is_waits_for_the_type() {
     assert_eq!(problem, Error::KindUnknown("1, 2, 3, 4".into()));
     drop(listener);
 
-    let listener = Listener::start(known(&options, &simulator, Some(Kind::Light)));
+    let listener = Listener::start(known(&options, &simulator, Some(Kind::Light(None))));
     assert_eq!(listener.light(|_| true).brightness, Some(50));
 }
 

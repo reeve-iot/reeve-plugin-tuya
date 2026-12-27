@@ -35,8 +35,6 @@ paired again has a new key**. The app does not show it. Ways to get it:
   and limits the number of calls and devices. According to tinytuya it ends after a month and can be extended. Read
   Tuya's terms of use before you sign up. The keys stay valid when the trial ends.
 
-The plugin contains no client for the Tuya cloud and cannot fetch a key.
-
 ## Configuration
 
 | Key | Type | Required | Default | Meaning |
@@ -52,11 +50,11 @@ bf0123456789abcdefghil, , , switch
 
 - `id`: the device id, 10 to 32 letters and digits. The app calls it the virtual ID.
 - `name`: the first name of the device in Reeve. Without one it is `Tuya <id>`. A name cannot contain a comma.
-- `address`: an IPv4 address or a host name (an address is the safer choice, because a slow name server holds up the
-  connection), with `:port` when the device does not use 6668. With an address, the
-  plugin always uses it and ignores where the device announces itself.
-- `type`: `switch` or `light`. Plugs that measure and most bulbs are recognised without it. The plugin does not guess
-  about other devices, because a heater or a garage door reports the same data points as a switch.
+- `address`: an IPv4 address or a host name, with `:port` when the device does not use 6668. With an address, the plugin
+  always uses it and ignores where the device announces itself.
+- `type`: `switch` or `light`. Plugs that measure and most bulbs are recognised without it; enter it for the others.
+  `light 255` and `light 1000` also set the range of the brightness, for a light that [shows or gets the wrong
+  brightness](../faq.md#a-light-shows-or-gets-the-wrong-brightness).
 
 Every device in `devices` needs a key in `deviceKeys`. A device that has only a key works as well. A key can contain a
 comma.
@@ -70,8 +68,7 @@ The devices announce their id, address and protocol version by UDP broadcast, wh
 the network of a container. Run the plugin on the devices' network, such as the host network of a container. When that
 is not possible, enter the `address` of every device and give the devices fixed addresses in your router.
 
-The plugin then finds the version of the protocol by trying one after the other, which takes up to half a minute.
-Nothing else is lost: a device reports its changes over the connection.
+The plugin then finds the version of the protocol by itself, within half a minute.
 
 ## Devices and capabilities
 
@@ -85,12 +82,9 @@ The device's `sourceId` is its Tuya device id.
 
 - A light shows either its colour temperature or its colour, whichever is active. While it runs a scene it shows neither
   and no brightness; a new brightness, temperature or colour ends the scene.
-- The devices do not tell the range of their colour temperature. The plugin assumes 2000 to 6500 K, as the Tuya
-  integration of Home Assistant does. tuya-local assumes 2700 to 6500 K for most
-  lights. The values are approximate.
+- The colour temperature runs from 2000 to 6500 K, as in the Tuya integration of Home Assistant.
 - Voltage and power are read as tenths, or as hundredths when the voltage would otherwise be above 500 V.
 - The USB sockets of a power strip are often data point 7, which is channel 6.
-
 - A command succeeds when the device reports the new values. When a device acknowledges a command but keeps other values, such
   as a brightness it limits, the command fails and Reeve shows what the device reports.
 - A command that switches a light off and sets its brightness, temperature or colour only switches it off.
@@ -107,8 +101,7 @@ What each message means is in the [FAQ](../faq.md).
 
 ## Replicas
 
-Because many devices accept only one connection, one replica of the backend holds the connections to all devices. The
-others hand commands over to it. When it goes away, another one takes over.
+One replica of the backend holds the connections to all devices. The others hand commands over to it. When it goes away, another one takes over.
 
 ## Upgrades
 
