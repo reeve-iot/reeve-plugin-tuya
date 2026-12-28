@@ -5,7 +5,7 @@ projects.
 
 `lan/tests/home-assistant.json` holds values taken from the test fixtures and snapshots of the Tuya integration of
 [Home Assistant](https://github.com/home-assistant/core), which is under the
-[Apache License 2.0](https://github.com/home-assistant/core/blob/dev/LICENSE.md). The cloud names of the values were
+[Apache License 2.0](LICENSES/Apache-2.0.txt). The cloud names of the values were
 replaced by numbers of data points. The file is used by the tests only and is not in the released artifact.
 
 The released OCI artifact holds a `THIRD-PARTY-NOTICES.md` next to each program, in `linux-x64/` and `linux-arm64/`.
