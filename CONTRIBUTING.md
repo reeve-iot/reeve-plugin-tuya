@@ -70,8 +70,7 @@ push to `main`: it tests and builds the program on an x86-64 and an arm64 runner
 signature. A change to documentation, `renovate.json` or `.coderabbit.yaml` alone starts no run. Add a CHANGELOG entry
 for user-visible changes.
 
-CodeRabbit reviews a pull request once, when it is opened. Comment `@coderabbitai review` to review the commits since
-then. Its settings live in `.coderabbit.yaml`.
+CodeRabbit reviews a pull request on request: comment `@coderabbitai review`. Its settings live in `.coderabbit.yaml`.
 
 SonarCloud analyses the code and its test coverage when the repository has the secret `SONAR_TOKEN`. Without it the job is
 green too, and a notice in the run says that nothing was analysed. With it the job uploads the source to SonarCloud, also
