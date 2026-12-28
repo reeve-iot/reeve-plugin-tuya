@@ -5,6 +5,8 @@ Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-28
+
 ### Added
 
 - The plugin for Tuya Wi-Fi plugs, switches and lights. It talks to them over the local network with the local key of
