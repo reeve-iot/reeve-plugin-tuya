@@ -90,7 +90,7 @@ hand.
 
 The workflow first checks that the tagged commit is on `main`. That guards against a mistake, not against an attacker: the
 workflow file comes from the tagged commit, so whoever can push a tag can also change the check. What protects the signing
-key is the environment `release` described below.
+key is described below.
 
 The Release workflow (`.github/workflows/release.yml`) runs CI and packs the two programs that CI tested, so a release
 never contains a build that was not tested. It signs them with the `REEVE_PLUGIN_SIGNING_KEY` secret of the GitHub
@@ -110,6 +110,6 @@ After the first release a maintainer makes the package public in the organisatio
 job again.
 
 The signing key is an environment secret only, with no repository-level copy. A maintainer creates the `release`
-environment once, with the secret, **a required reviewer**, and a deployment rule that admits only release tags (`v*`), as
-a tag rule rather than a branch rule. Without the reviewer, anyone who can push a tag can reach the key. Only an owner of
-the repository can set this up.
+environment once, with the secret and a deployment rule that admits only release tags (`v*`), as a tag rule rather than a
+branch rule. A release waits for no approval, so anyone who can push a tag can reach the key: give write access only to
+people who may release. Only an owner of the repository can set this up.
